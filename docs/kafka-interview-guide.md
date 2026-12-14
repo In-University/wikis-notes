@@ -62,14 +62,15 @@
   - [8. Monitoring & troubleshooting — quy trình nhanh](#8-monitoring--troubleshooting--quy-trình-nhanh)
   - [Pattern kiến trúc hay gặp & anti-pattern](#pattern-kiến-trúc-hay-gặp--anti-pattern)
 - [Câu hỏi phỏng vấn — Level 1: Fundamental](#câu-hỏi-phỏng-vấn--level-1-fundamental)
-  - F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15
+  - F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19
 - [Câu hỏi phỏng vấn — Level 2: Advanced technical](#câu-hỏi-phỏng-vấn--level-2-advanced-technical)
-  - A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12
+  - A1, A2, A3, A4, A5, A6, A7, A8, A9, A10, A11, A12, A13, A14, A15, A16, A17, A18, A19, A20, A21, A22, A23, A24, A25, A26
 - [Câu hỏi phỏng vấn — Level 3: System design & troubleshooting](#câu-hỏi-phỏng-vấn--level-3-system-design--troubleshooting)
-  - S1, S2, S3, S4, S5, S6, S7, S8, S9
+  - S1, S2, S3, S4, S5, S6, S7, S8, S9, S10, S11, S12, S13, S14, S15, S16
 - [Cheat-sheet, tóm tắt đêm trước phỏng vấn & nguồn](#cheat-sheet-tóm-tắt-đêm-trước-phỏng-vấn--nguồn)
   - [Tóm tắt 1 trang](#tóm-tắt-1-trang)
   - [Giá trị mặc định đáng nhớ (đối chiếu tài liệu 4.4)](#giá-trị-mặc-định-đáng-nhớ-đối-chiếu-tài-liệu-44)
+  - [Bản đồ chủ đề hay bị hỏi → câu hỏi trong tài liệu](#bản-đồ-chủ-đề-hay-bị-hỏi--câu-hỏi-trong-tài-liệu)
   - [Gợi ý lab (tự thực hành để hiểu sâu)](#gợi-ý-lab-tự-thực-hành-để-hiểu-sâu)
   - [Độ tin cậy & cách đọc tài liệu này](#độ-tin-cậy--cách-đọc-tài-liệu-này)
   - [Nguồn tham khảo](#nguồn-tham-khảo)
@@ -723,7 +724,9 @@ Mỗi câu có: **Trả lời mẫu** (nói được trong 1–2 phút), **Cơ c
 
 **Trả lời mẫu:** Với pull, consumer tự điều chỉnh tốc độ nên không bị broker làm quá tải, tụt lại rồi bắt kịp được, và có thể **batch** tối ưu (kéo mọi thứ sau vị trí hiện tại). Nhược điểm là polling khi rỗng — giải bằng long-poll (`fetch.min.bytes`, `fetch.max.wait.ms`).
 
-**Hay hỏi tiếp:** Backpressure thể hiện ở đâu? (consumer lag).
+**Hay hỏi tiếp:** Backpressure thể hiện ở đâu? (consumer lag). Tối ưu fetch thế nào? (`fetch.min.bytes`, `fetch.max.wait.ms`).
+
+**Sai thường gặp:** "Pull để chậm hơn nhưng an toàn hơn"; quên rằng consumer chậm chỉ làm lag tăng chứ không làm broker quá tải.
 
 ### F15. Chọn số partition thế nào? Tăng partition sau này có vấn đề gì?
 
@@ -732,6 +735,38 @@ Mỗi câu có: **Trả lời mẫu** (nói được trong 1–2 phút), **Cơ c
 **Hay hỏi tiếp:** Chi phí của quá nhiều partition? (file handle, failover/recovery lâu, overhead replication, bộ nhớ client).
 
 **Sai thường gặp:** "Càng nhiều partition càng nhanh".
+
+### F16. Broker, cluster và controller là gì? Client biết gửi tới broker nào?
+
+**Trả lời mẫu:** **Broker** là một server Kafka, lưu các partition và phục vụ client; nhiều broker hợp thành **cluster**. Mỗi partition có một leader nằm trên một broker nào đó. **Controller** (nhóm controller KRaft) quản lý **metadata**: topic/partition nằm ở đâu, ai là leader, phát hiện broker chết và bầu leader mới. Client chỉ cần biết vài broker để **bootstrap** (`bootstrap.servers`), hỏi metadata, rồi nói chuyện **trực tiếp với leader** của từng partition.
+
+**Hay hỏi tiếp:** RF=3 cần tối thiểu mấy broker? (3, để ba replica nằm trên ba broker khác nhau). Leader đổi thì client làm gì? (nhận lỗi `NotLeaderOrFollower`, refresh metadata, gửi lại).
+
+**Sai thường gặp:** "Controller là nơi lưu message"; "client phải liệt kê toàn bộ broker trong `bootstrap.servers`".
+
+### F17. Kafka Connect là gì? Khi nào dùng thay vì tự viết consumer/producer?
+
+**Trả lời mẫu:** Connect là framework chạy **connector** đưa dữ liệu vào/ra Kafka bằng cấu hình thay vì viết code: **source** (hệ thống ngoài → Kafka, ví dụ CDC từ DB bằng Debezium) và **sink** (Kafka → Elasticsearch, S3, DB…). Connect lo sẵn việc scale (task), chịu lỗi, lưu offset, retry/DLQ và biến đổi nhẹ (SMT). Dùng khi **tích hợp hệ thống chuẩn**; tự viết consumer khi cần logic nghiệp vụ phức tạp.
+
+**Hay hỏi tiếp:** Record lỗi ở sink thì sao? (mặc định **fail fast**; có thể `errors.tolerance=all` + DLQ nhưng phải giám sát DLQ). Connect có exactly-once không? (sink từ 0.11, source từ 3.3; phụ thuộc từng connector).
+
+**Sai thường gặp:** "Viết logic nghiệp vụ trong Connect"; bật `errors.tolerance=all` mà không ai nhìn DLQ → âm thầm bỏ dữ liệu.
+
+### F18. Kafka Streams là gì? Khác consumer thông thường thế nào?
+
+**Trả lời mẫu:** Kafka Streams là **thư viện Java** nhúng vào ứng dụng (không phải một cluster xử lý riêng) để đọc topic → biến đổi / aggregate / join → ghi topic. Scale bằng cách chạy thêm instance; **mức song song tối đa = số partition đầu vào**. Với tính toán có trạng thái, nó giữ **state store** cục bộ và sao lưu lên **changelog topic**. Hỗ trợ exactly-once (`exactly_once_v2`). Với consumer thường bạn phải tự code state, windowing, join và xử lý lỗi.
+
+**Hay hỏi tiếp:** `KStream` vs `KTable`? (stream = chuỗi event độc lập; table = changelog, cùng key là upsert, `null` là xoá). So với Flink/Spark Streaming? (Streams chạy trong chính ứng dụng của bạn; so sánh chi tiết các framework kia chưa được đối chiếu với tài liệu chính thức của chúng — trả lời ở mức mô hình).
+
+**Sai thường gặp:** "Kafka Streams là một cluster riêng như Spark".
+
+### F19. Schema Registry là gì? Vì sao cần?
+
+**Trả lời mẫu:** Kafka chỉ lưu **byte**, trong khi producer và consumer thường do nhiều team deploy độc lập — cần một "hợp đồng dữ liệu". **Schema Registry** (của Confluent, không thuộc Apache Kafka core) lưu schema theo version và **kiểm tra tương thích** khi schema đổi. Mỗi message mang theo **schema ID**; consumer lấy schema theo ID để giải mã. Avro/Protobuf cho định dạng nhị phân và có quy tắc tiến hoá rõ ràng.
+
+**Hay hỏi tiếp:** `BACKWARD` nghĩa là gì? (consumer dùng schema mới đọc được dữ liệu cũ → nâng cấp consumer trước). Registry sập thì sao? (client thường cache schema; vẫn nên coi registry là thành phần cần sẵn sàng cao).
+
+**Sai thường gặp:** "JSON linh hoạt nên đổi field tuỳ ý"; tắt kiểm tra tương thích (`NONE`) ở production.
 
 ---
 
@@ -827,6 +862,10 @@ Người phỏng vấn level này muốn thấy bạn **giải thích được c
 
 **Trả lời mẫu:** Hai tầng local/remote; chỉ **segment đã đóng** được copy sang remote qua plugin `RemoteStorageManager`; `local.retention.*` quyết định thời gian giữ trên đĩa broker; bật ở cả broker (`remote.log.storage.system.enable`) và topic (`remote.storage.enable`). GA từ 3.9. Hạn chế: phụ thuộc plugin/object storage; đọc dữ liệu cũ từ remote có latency cao hơn; segment đang ghi vẫn nằm local.
 
+**Hay hỏi tiếp:** Vì sao chỉ tier segment đã đóng? (segment đang ghi còn thay đổi). Dùng khi nào? (cần retention dài mà không muốn tăng đĩa broker). Kafka có tự kèm plugin lưu trữ không? (không — cần `RemoteStorageManager` bên ngoài).
+
+**Sai thường gặp:** "Bật tiered storage là dữ liệu tự động nằm hết ở S3" (segment đang ghi và `local.retention` vẫn nằm trên đĩa broker).
+
 ### A12. KRaft hoạt động thế nào? Khác ZooKeeper chỗ nào?
 
 **Trả lời mẫu:** Một nhóm controller (3/5) chạy Raft trên log metadata; leader của quorum là active controller, các controller khác là hot standby giữ metadata trong RAM; broker **đọc** metadata thay vì bị đẩy; có snapshot định kỳ. Lợi ích: bỏ một hệ thống phải vận hành, failover controller nhanh, hỗ trợ nhiều partition hơn.
@@ -834,6 +873,134 @@ Người phỏng vấn level này muốn thấy bạn **giải thích được c
 **Hay hỏi tiếp:** Bao nhiêu controller? (đa số sống; số chẵn không lợi). Vì sao phải `kafka-storage format`? (khởi tạo log metadata, tránh bầu leader với log rỗng).
 
 **Sai thường gặp:** "KRaft là Raft cho cả dữ liệu" (chỉ metadata); "controller đẩy metadata xuống broker".
+
+### A13. Kafka quyết định partition cho record thế nào? Khi nào cần custom partitioner?
+
+**Trả lời mẫu:** Có key → producer tính `murmur2(key)` rồi chia lấy dư cho số partition (cùng key → cùng partition). Key `null` → partitioner mặc định **dính (sticky)** vào một partition cho tới khi đủ `batch.size` (hoặc hết `linger.ms`) rồi mới đổi, để batch đầy hơn thay vì rải từng record. Có thể chỉ định partition thủ công trong record. **Custom partitioner** (`partitioner.class`) dùng khi cần định tuyến theo logic nghiệp vụ (ví dụ tenant lớn vào partition riêng).
+
+**Cơ chế:** logic mặc định nằm trong client; broker không tham gia chọn partition. Vì vậy partition = **hàm của key và số partition** — đổi số partition thì ánh xạ đổi.
+
+**Hay hỏi tiếp:** Custom partitioner cần chú ý gì? (phải **ổn định**: cùng key luôn ra cùng partition; xử lý được khi số partition đổi). Producer viết bằng ngôn ngữ khác nhau cùng ghi một topic? (các thư viện có thể băm khác Java → cùng key có thể vào partition khác nhau; kiểm tra partitioner mặc định của thư viện đang dùng — ⚠️ chưa đối chiếu chi tiết từng thư viện).
+
+**Sai thường gặp:** "Key null thì round-robin từng record"; "partition do broker chọn".
+
+### A14. Hot partition là gì? Phát hiện và xử lý thế nào?
+
+**Trả lời mẫu:** Một vài partition nhận phần lớn traffic (do key phân bố lệch — một khách hàng/tenant chiếm đa số) nên consumer của partition đó lag cao trong khi các partition khác rảnh. **Phát hiện:** lag và throughput **theo từng partition** (`kafka-consumer-groups.sh --describe`, metric theo partition), đếm phân bố key. **Xử lý:** (1) chọn key mịn hơn nếu thứ tự chỉ cần ở mức nhỏ hơn (ví dụ `customerId + orderId`); (2) **salting** cho riêng tenant nóng — thêm hậu tố vào key để rải ra nhiều partition, đổi lại **mất thứ tự giữa các salt** và phải gộp kết quả ở hạ nguồn; (3) tách tenant lớn sang topic riêng; (4) custom partitioner.
+
+**Hay hỏi tiếp:** Tăng partition có hết hot key không? (không — một key vẫn luôn vào một partition; chỉ có ích khi phân bố key đã đều). Hot partition ảnh hưởng broker thế nào? (leader của partition đó chịu tải ghi/đọc lớn hơn các broker khác).
+
+**Sai thường gặp:** "Thêm partition là giải quyết được hot key"; dùng key null để "cân tải" rồi vẫn đòi thứ tự.
+
+### A15. Nén (compression) trong Kafka hoạt động thế nào? Chọn codec nào?
+
+**Trả lời mẫu:** Producer nén **theo từng batch** (`compression.type`: `none` mặc định, `gzip`, `snappy`, `lz4`, `zstd`) nên batch càng lớn thì nén càng hiệu quả — liên quan trực tiếp tới `linger.ms`/`batch.size`. Broker thường **lưu nguyên batch đã nén**; consumer giải nén. Ở topic, `compression.type=producer` (mặc định) nghĩa là giữ codec của producer; đặt codec khác ở topic thì broker phải nén lại (tốn CPU — 🧠). Đổi lại, nén tiết kiệm băng thông mạng và đĩa nhưng tốn CPU. Chọn codec: gzip nén tốt nhưng nặng CPU, lz4/snappy nhanh và nén vừa phải, zstd thường cân bằng tốt (🧠 kinh nghiệm chung — **phải đo trên dữ liệu thật**).
+
+**Cơ chế:** giới hạn `message.max.bytes` áp dụng cho kích thước batch **sau khi nén**.
+
+**Hay hỏi tiếp:** Khi nào nén không đáng? (dữ liệu đã nén sẵn như ảnh/video, message rất nhỏ gửi lẻ tẻ không gom được batch). Nén có phá zero-copy không? (không — vấn đề của zero-copy là TLS).
+
+**Sai thường gặp:** "Nén từng message riêng lẻ"; chọn codec theo cảm tính mà không benchmark.
+
+### A16. Tinh chỉnh producer/consumer cho throughput, latency và độ an toàn
+
+**Trả lời mẫu:** Mọi núm vặn đều đổi cái này lấy cái kia:
+
+| Mục tiêu | Producer | Consumer | Topic/Broker |
+|---|---|---|---|
+| **Throughput** | `linger.ms` ↑, `batch.size` ↑, nén (lz4/zstd), `acks=1` nếu chấp nhận rủi ro | `fetch.min.bytes` ↑, `max.poll.records` phù hợp, thêm partition/consumer | Đĩa tốt, đủ page cache |
+| **Latency thấp** | `linger.ms` thấp (0–5), tránh nén nặng | `fetch.max.wait.ms` thấp | ISR ổn định, tránh GC dài |
+| **Độ an toàn** | `acks=all`, idempotence | commit **sau** xử lý, `read_committed` nếu dùng transaction | RF=3, `min.insync.replicas=2`, `unclean=false` |
+
+Cách làm: **đo trước** (`kafka-producer-perf-test.sh`, `kafka-consumer-perf-test.sh`), đổi **một** thông số mỗi lần, theo dõi cả latency p99 chứ không chỉ throughput trung bình.
+
+**Hay hỏi tiếp:** `fetch.min.bytes`/`fetch.max.wait.ms` hoạt động ra sao? (broker giữ fetch request tới khi đủ byte hoặc hết thời gian chờ — long-poll). Tăng `max.poll.records` có nguy cơ gì? (xử lý lâu hơn `max.poll.interval.ms` → rebalance).
+
+**Sai thường gặp:** tối ưu vi mô trước khi đo; tăng `batch.size` mà quên `linger.ms` nên batch không bao giờ đầy.
+
+### A17. Controller làm gì? Chuyện gì xảy ra khi broker hoặc controller chết?
+
+**Trả lời mẫu:** Controller quorum (KRaft) giữ **metadata log** của cluster. Broker đăng ký và gửi **heartbeat** tới controller; khi broker mất heartbeat quá `broker.session.timeout.ms` (9 s), controller coi là chết, **bầu leader mới** (từ ISR) cho các partition mà broker đó từng làm leader, ghi thay đổi vào metadata log, các broker khác nhận cập nhật. Nếu **active controller** chết, quorum bầu controller mới; các controller còn lại là hot standby giữ sẵn metadata trong RAM nên failover nhanh. Trong lúc đó, các partition **đang có leader sống vẫn phục vụ produce/consume** bình thường; chỉ các thay đổi cần controller (tạo topic, bầu leader mới) phải chờ (🧠 suy từ kiến trúc).
+
+**Hay hỏi tiếp:** Mất đa số controller thì sao? (quorum không bầu được → không đổi được metadata; vì vậy dùng 3 hoặc 5 và đặt ở các AZ khác nhau). Có cần số controller chẵn không? (không có lợi).
+
+**Sai thường gặp:** "Controller chết là cả cluster ngừng"; "controller chuyển dữ liệu giữa các broker".
+
+### A18. Tiến hoá schema an toàn: thứ tự nâng cấp và các chế độ tương thích
+
+**Trả lời mẫu:** Mặc định `BACKWARD`: schema mới đọc được dữ liệu ghi bằng schema cũ liền trước → **nâng cấp consumer trước, producer sau**. `FORWARD`: schema cũ đọc được dữ liệu mới → nâng cấp producer trước. `FULL`: cả hai. Hậu tố `_TRANSITIVE`: kiểm tra với **mọi** phiên bản cũ — cần khi phải **replay từ đầu**. Quy tắc an toàn: thêm field **có default**, xoá field có default, không đổi kiểu hay nghĩa của field. Với Protobuf, tài liệu Confluent khuyến nghị `BACKWARD_TRANSITIVE`.
+
+**Cơ chế:** wire format = magic byte + schema ID (4 byte) + payload. Lưu ý: đổi schema/serializer có thể làm **byte của key đổi** → cùng key logic có thể vào partition khác.
+
+**Hay hỏi tiếp:** Muốn xoá field bắt buộc? (phải qua các bước: thêm default → nâng cấp mọi bên → mới xoá). Registry sập thì producer mới có gửi được không? (cần lấy/đăng ký schema; client có cache cho schema đã biết).
+
+**Sai thường gặp:** đặt `NONE` ở production; đổi kiểu field "cho tiện"; nâng cấp producer trước trong chế độ `BACKWARD`.
+
+### A19. Kafka Connect: vận hành, xử lý lỗi và exactly-once
+
+**Trả lời mẫu:** Chạy **distributed mode** để scale và chịu lỗi; trạng thái cấu hình/offset/status lưu ở 3 topic nội bộ (replicated, compacted); song song hoá bằng `tasks.max` (không vượt khả năng song song của nguồn). Xử lý lỗi: mặc định fail fast; có thể bật retry (`errors.retry.timeout`), log, `errors.tolerance=all` và **DLQ** (`errors.deadletterqueue.topic.name`, kèm header ngữ cảnh) cho lỗi ở converter/transform/sink. **Exactly-once:** sink từ 0.11 (consumer của connector dùng `read_committed`); source từ 3.3 (`exactly.once.source.support`, chỉ distributed mode, bật qua hai đợt rolling restart `preparing` → `enabled`) — và **phụ thuộc connector** có tận dụng được hay không.
+
+**Hay hỏi tiếp:** Debezium restart thì sao? (at-least-once → consumer phía sau idempotent). Topic nội bộ của Connect không compacted/replicated thì sao? (mất cấu hình/offset khi lỗi).
+
+**Sai thường gặp:** tin rằng bật cấu hình EOS là connector nào cũng exactly-once; `tolerance=all` không giám sát DLQ.
+
+### A20. Kafka Streams stateful: state store, changelog, restore và join
+
+**Trả lời mẫu:** Mỗi task giữ state store cục bộ (RocksDB hoặc in-memory); mọi thay đổi được ghi lên **changelog topic** (replicated). Khi task chuyển sang máy khác, state được **dựng lại bằng cách replay changelog** — state lớn thì restore lâu, nên dùng **standby replicas** (`num.standby.replicas`) và static membership. Join `KStream`–`KTable` và `KStream`–`KStream` yêu cầu **co-partitioning** (cùng số partition, cùng cách phân vùng theo key); `GlobalKTable` thì mỗi instance giữ **bản đầy đủ** nên không cần co-partitioning và cho phép join theo khoá ngoại, nhưng tốn bộ nhớ — chỉ hợp bảng tham chiếu nhỏ/vừa. **Interactive Queries** cho phép đọc (chỉ đọc) state store từ bên ngoài ứng dụng.
+
+**Hay hỏi tiếp:** Vì sao đổi topology tuỳ tiện nguy hiểm? (changelog/repartition topic gắn với tên/cấu trúc cũ — 🧠). Exactly-once trong Streams? (`processing.guarantee=exactly_once_v2`, cần broker ≥ 2.5).
+
+**Sai thường gặp:** "tăng instance vượt số partition sẽ tăng throughput"; quên co-partitioning khi join hai topic khác số partition.
+
+### A21. Cửa sổ thời gian (windowing) và dữ liệu đến muộn trong Streams
+
+**Trả lời mẫu:** Windowing nhóm record cùng key theo thời gian: **tumbling** (không chồng lấn), **hopping**, **sliding**, **session**. Nên dùng **event-time** (timestamp trong record) — với processing-time thì không có khái niệm "đến muộn". **Grace period** là thời gian Streams chờ record đến muộn cho một window: record có timestamp thuộc window nhưng *stream time* đã vượt `window end + grace` thì **bị bỏ**. Kết quả aggregation luôn là **KTable** nên khi có record muộn trong grace, Streams **phát ra giá trị mới ghi đè giá trị cũ**. Muốn chỉ nhận kết quả cuối khi window đóng: `suppress(untilWindowCloses)` — đổi lại kết quả trễ thêm bằng độ dài window + grace.
+
+**Hay hỏi tiếp:** Dữ liệu muộn thường xuyên? (tăng grace — đổi lại giữ state lâu hơn và trễ kết quả; hoặc chấp nhận bỏ và đo tỉ lệ bỏ). Hạ nguồn cần biết gì khi nhận nhiều cập nhật cho cùng window? (xử lý theo kiểu upsert/idempotent).
+
+**Sai thường gặp:** nhầm event-time với thời điểm xử lý; để grace bằng 0 mà không biết dữ liệu hay đến muộn.
+
+### A22. Bảo mật Kafka: TLS, SASL và ACL
+
+**Trả lời mẫu:** Ba lớp: **mã hoá** (TLS), **xác thực** (SASL: `PLAIN` — chỉ dùng cùng TLS, `SCRAM`, `OAUTHBEARER` để tích hợp IdP, `GSSAPI/Kerberos`; hoặc mTLS bằng certificate), và **phân quyền** (ACL theo principal + tài nguyên + thao tác). Listener dùng giao thức `SSL`, `SASL_SSL` hoặc `SASL_PLAINTEXT`. Với ACL: tài nguyên không có ACL khớp thì **bị từ chối** (trừ super user); đừng bật `allow.everyone.if.no.acl.found=true` ở production. Quota cũng gắn vào principal.
+
+**Hay hỏi tiếp:** Chi phí hiệu năng? (TLS tốn CPU và **mất zero-copy**). Consumer không join được group dù đã có ACL topic? (thiếu ACL cho **consumer group**). Nhiều team chung cluster? (principal riêng + ACL theo prefix topic + quota).
+
+**Sai thường gặp:** `SASL/PLAIN` không có TLS (mật khẩu đi rõ); chỉ cấp quyền topic mà quên group.
+
+### A23. Mở rộng cluster và nâng cấp rolling
+
+**Trả lời mẫu:** **Thêm broker không tự dời partition cũ** — phải chạy `kafka-reassign-partitions.sh` (`--generate`/`--execute`/`--verify`) và dùng `--throttle` để giới hạn băng thông di chuyển, tránh làm nghẽn traffic thật; theo dõi `ReassigningPartitions`. **Rolling upgrade:** nâng từng broker một (tắt → thay phiên bản → khởi động), **chờ ISR đầy lại** rồi mới sang broker kế tiếp (🧠 khuyến nghị thực hành); quan sát ổn định rồi mới **finalize** feature/metadata version bằng `kafka-features.sh` — trước khi finalize vẫn còn đường lùi. Với 4.x: cluster ZooKeeper phải migrate sang KRaft trước; client và broker phải ≥ 2.1.
+
+**Hay hỏi tiếp:** Vì sao không finalize ngay? (một số thay đổi metadata không hạ cấp được). RF=3, `min.insync.replicas=2` thì rolling restart có làm mất khả năng ghi không? (không, nếu mỗi lần chỉ dừng một broker và ISR đã đầy trước đó).
+
+**Sai thường gặp:** reassign không throttle giờ cao điểm; restart hai broker cùng lúc; đổi nhiều thứ (nâng broker + đổi protocol consumer + đổi config producer) một lượt.
+
+### A24. Xử lý message lớn
+
+**Trả lời mẫu:** Mặc định giới hạn khoảng **1 MiB** mỗi batch/request. Muốn gửi lớn hơn phải chỉnh **đồng bộ nhiều tầng**: broker `message.max.bytes` (hoặc topic `max.message.bytes`, tính **sau nén**), producer `max.request.size` (mặc định 1 MiB), consumer `max.partition.fetch.bytes`/`fetch.max.bytes` và replication `replica.fetch.max.bytes` (các giới hạn fetch không phải tuyệt đối — batch đầu tiên lớn hơn vẫn được trả về). Nhưng cách nên làm là **claim-check**: lưu payload ở object storage (S3…), event chỉ mang tham chiếu (URL + checksum). Message lớn làm tăng bộ nhớ/GC, giảm throughput và tăng độ trễ replication (🧠).
+
+**Hay hỏi tiếp:** Chia nhỏ (chunking) thì sao? (phức tạp: phải ghép lại đúng thứ tự, xử lý thiếu mảnh). Nén có giúp không? (có thể, nếu dữ liệu nén được).
+
+**Sai thường gặp:** chỉ tăng `message.max.bytes` ở broker rồi vẫn bị từ chối vì quên `max.request.size` phía producer.
+
+### A25. Khi nào chọn Kafka, khi nào chọn RabbitMQ/SQS?
+
+**Trả lời mẫu (ở mức mô hình):** Chọn **Kafka** khi cần: **replay** (đọc lại dữ liệu cũ), **nhiều consumer độc lập** đọc cùng luồng, **thông lượng lớn**, thứ tự theo key, event sourcing/stream processing. Chọn **queue truyền thống** khi là **task queue**: ack/retry/delay/priority **từng message**, routing linh hoạt, thông lượng vừa, ít muốn vận hành. Dịch vụ managed (SQS, Kinesis, MSK, Confluent Cloud…) giảm công vận hành, đổi lại chi phí và phụ thuộc nhà cung cấp. Từ Kafka 4.2, **share groups** cho phép dùng Kafka kiểu queue (ack từng record) — hợp khi đã có Kafka và chấp nhận mất thứ tự theo partition.
+
+> Lưu ý độ tin cậy: chi tiết sản phẩm RabbitMQ/SQS/Pulsar/Redpanda **chưa được đối chiếu với tài liệu chính thức của chúng**; khi phỏng vấn hãy nói "theo mô hình thiết kế…" và tránh khẳng định số liệu hiệu năng.
+
+**Hay hỏi tiếp:** Có thể dùng Kafka thay request/reply đồng bộ không? (không nên cho đường nóng). Khi nào "overkill"? (vài nghìn message/ngày, không cần replay).
+
+**Sai thường gặp:** "Kafka luôn tốt hơn RabbitMQ"; so sánh bằng con số benchmark không rõ nguồn.
+
+### A26. Nhiều producer cùng ghi một key — thứ tự và nhất quán thế nào?
+
+**Trả lời mẫu:** Thứ tự trong partition là thứ tự record **đến leader**, không phải thứ tự "xảy ra" về mặt nghiệp vụ. Hai producer khác nhau ghi cùng key chạy bất đồng bộ qua mạng khác nhau nên **không có thứ tự đảm bảo giữa chúng**; idempotence và `max.in.flight ≤ 5` chỉ giữ thứ tự **trong một producer**. Cách làm: (1) để **một writer duy nhất cho mỗi key** (service sở hữu thực thể); (2) đặt **version/sequence** vào event và consumer bỏ qua event cũ hơn bản đã áp dụng (optimistic concurrency); (3) dùng timestamp nghiệp vụ nhưng cẩn thận lệch đồng hồ.
+
+**Hay hỏi tiếp:** Retry khi mạng chập chờn có làm đảo thứ tự không? (không nếu idempotence — trong một producer). Hai service cùng cập nhật một aggregate? (thiết kế lại ownership hoặc dùng version).
+
+**Sai thường gặp:** "cùng key vào cùng partition nên chắc chắn đúng thứ tự giữa mọi producer".
 
 ---
 
@@ -973,6 +1140,104 @@ Người phỏng vấn level này muốn thấy bạn **giải thích được c
 
 **Sai thường gặp:** "MM2 đồng bộ nên RPO=0"; quên tiền tố topic; chưa từng diễn tập failover; dùng MirrorMaker 1 (đã gỡ ở 4.0).
 
+### S10. Troubleshooting: consumer "đứng yên" — không xử lý nữa
+
+**Cách trả lời (đi từ ngoài vào trong):**
+1. **Nhìn trạng thái group:** `kafka-consumer-groups.sh --describe --group G` — group đang `Stable`, `Rebalancing` hay `Empty`? Có member không? `CURRENT-OFFSET` có nhúc nhích không, lag tăng hay đứng?
+2. **Group `Empty` / không có member** → consumer không join được: chết/crash-loop, sai `bootstrap.servers`/mạng, lỗi xác thực, **thiếu ACL cho consumer group**.
+3. **Có member nhưng offset không tiến** → luồng xử lý bị **kẹt**: gọi downstream (DB/HTTP) không có timeout, deadlock, hàng đợi nội bộ đầy → lấy **thread dump**. Nếu kẹt lâu hơn `max.poll.interval.ms` thì consumer bị loại khỏi group và rebalance liên tục.
+4. **Poison message:** lỗi deserialize/xử lý lặp lại ở **cùng một offset** (retry vô hạn, không commit).
+5. **Lỗi cấu hình/logic:** `pause()` mà quên `resume()`; số consumer > số partition (consumer thừa idle); `isolation.level=read_committed` bị **kẹt ở LSO** vì có transaction mở lâu; group mới với `auto.offset.reset=latest` nên "không thấy gì" dù topic có dữ liệu cũ.
+6. **Phòng ngừa:** timeout cho mọi lời gọi ra ngoài; healthcheck dựa trên *thời gian kể từ lần `poll` gần nhất*; cảnh báo "lag không giảm trong N phút"; DLQ cho poison message.
+
+**Hay hỏi tiếp:** Phân biệt "consumer chết" với "consumer kẹt" thế nào? (chết → group mất member; kẹt → member vẫn trong group nhưng không poll/commit). Có nên restart cả group? (không — gây rebalance, che mất bằng chứng; lấy thread dump trước).
+
+**Sai thường gặp:** chỉ nhìn lag mà không nhìn trạng thái group; `try/catch` nuốt lỗi rồi commit; không có timeout khi gọi downstream.
+
+### S11. Troubleshooting: producer latency cao
+
+**Cách trả lời — phân rã thời gian của một request:**
+1. **Trong ứng dụng:** buffer đầy (`buffer.memory`) làm `send()` bị block tới `max.block.ms`; serialize chậm; tạo producer mới liên tục.
+2. **Chờ gom batch:** `linger.ms` (mặc định 5 ms từ 4.0) cộng thời gian batch chưa đầy — đúng thiết kế, đổi lấy throughput.
+3. **Trên broker:** metric `TotalTimeMs` của request `Produce` được tách thành **RequestQueueTimeMs** (chờ trong hàng đợi — handler thread bận), **LocalTimeMs** (xử lý ở leader — đĩa/page cache), **RemoteTimeMs** (chờ follower — khác 0 khi `acks=all`), **ResponseQueueTimeMs**, rồi thời gian gửi response. Thành phần nào phình ra chỉ đúng chỗ nghẽn.
+4. **`RemoteTimeMs` cao** → follower chậm (đĩa, GC, mạng), ISR co/giãn liên tục; **`RequestQueueTimeMs` cao** → `RequestHandlerAvgIdlePercent` thấp (broker bão hoà); **`LocalTimeMs` cao** → đĩa/page cache.
+5. **Khác:** nén tốn CPU, TLS, mạng giữa client và broker (cross-AZ/region), retry do lỗi tạm thời.
+6. **Hành động:** sửa đúng thành phần nghẽn; chỉ hạ `acks` khi nghiệp vụ chấp nhận mất dữ liệu (đừng đổi độ bền để "chữa" latency).
+
+**Hay hỏi tiếp:** Latency p50 tốt nhưng p99 tệ? (GC/đĩa chập chờn, follower chậm thỉnh thoảng, retry). Có nên đặt `linger.ms=0`? (giảm latency nhưng batch nhỏ → throughput và CPU broker tệ hơn).
+
+**Sai thường gặp:** đổi `acks=all` thành `acks=1` để "nhanh hơn" mà không hiểu hậu quả; chỉ đo latency phía client mà không nhìn metric broker.
+
+### S12. Sự cố: `UnderReplicatedPartitions` > 0 kéo dài
+
+**Cách trả lời:**
+1. **Ý nghĩa:** có partition mà số replica trong ISR **ít hơn** số replica được gán — mất dự phòng. Nếu còn kèm `UnderMinIsrPartitionCount` > 0 thì **ghi `acks=all` đã bị từ chối** → mức khẩn cấp cao hơn.
+2. **Xác định phạm vi:** tập trung ở **một broker** (broker đó chết/chậm) hay rải khắp cluster (vấn đề chung: mạng, tải replication)? Một topic hay mọi topic?
+3. **Broker down?** Kiểm tra process, OOM, đĩa đầy/hỏng, mạng, log lỗi.
+4. **Follower chậm:** đĩa I/O, GC dài, CPU, mạng; tải replication tăng đột ngột (topic mới lớn, **reassign không throttle**, consumer đọc dữ liệu cũ làm cạn page cache). Xem `IsrShrinksPerSec`/`IsrExpandsPerSec` — dao động liên tục là dấu hiệu follower chập chờn quanh ngưỡng `replica.lag.time.max.ms` (30 s).
+5. **Hành động:** khôi phục broker/tài nguyên; giảm tải replication (throttle); không restart hàng loạt; theo dõi tới khi ISR đầy lại; sau sự cố cân lại leader (preferred leader election).
+6. **Cảnh báo:** `UnderMinIsr > 0` hoặc `OfflinePartitions > 0` → page; `UnderReplicated > 0` kéo dài → ticket.
+
+**Hay hỏi tiếp:** URP > 0 có nghĩa là mất dữ liệu không? (không — dữ liệu committed vẫn có ở các replica trong ISR; rủi ro là nếu thêm lỗi nữa thì có thể mất). Vì sao rolling restart tạo URP tạm thời? (broker tắt thì các partition của nó thiếu replica trong ISR cho tới khi nó bắt kịp).
+
+**Sai thường gặp:** coi URP là "bình thường, tự hết" mà không kiểm tra; restart tất cả broker "cho chắc".
+
+### S13. Disk broker sắp đầy: xử lý và quản lý dung lượng
+
+**Cách trả lời:**
+1. **Khẩn cấp:** xác định topic/partition chiếm nhiều dung lượng; **giảm `retention.ms`/`retention.bytes`** của topic đó (`kafka-configs.sh --alter --add-config …`). Lưu ý: retention xoá **theo segment** và chỉ kiểm tra định kỳ (`log.retention.check.interval.ms` = 5 phút), **active segment không bị xoá** → dung lượng **không giải phóng ngay**.
+2. **Đánh đổi:** cắt retention có thể xoá dữ liệu mà consumer chậm chưa đọc (lag vượt retention → mất dữ liệu chưa tiêu thụ) — kiểm tra lag trước.
+3. **Mở rộng:** thêm đĩa/broker rồi **reassign** partition (có throttle); chia lại partition lệch dung lượng giữa các broker.
+4. **Dài hạn:** **tiered storage** (giữ `local.retention` ngắn, phần còn lại ở object storage); nén; xem lại RF/retention theo nhu cầu thật; cảnh báo dung lượng sớm (ví dụ ở ngưỡng 70–80% — 🧠 con số tuỳ môi trường).
+5. **Rủi ro:** đĩa đầy có thể làm broker ngừng nhận ghi hoặc crash → partition mất replica → URP/offline.
+
+**Hay hỏi tiếp:** Vì sao hạ retention mà đĩa chưa giảm? (xoá theo segment, kiểm tra định kỳ, active segment giữ lại). Compacted topic phình thì sao? (cleaner chưa kịp chạy hoặc `min.cleanable.dirty.ratio` cao; tombstone còn trong `delete.retention.ms`).
+
+**Sai thường gặp:** xoá file log thủ công trên đĩa; hạ retention mà không xem lag của consumer.
+
+### S14. Audit log / event sourcing: replay, schema evolution và quyền được xoá (GDPR)
+
+**Cách trả lời:**
+1. **Kafka làm "nguồn sự thật" được không?** Có thể giữ log dài hạn bằng retention lớn + **tiered storage**, nhưng Kafka không có truy vấn tuỳ ý → cần **read model** (DB/search) dựng từ log (CQRS).
+2. **Replay:** consumer group mới đọc từ `earliest` (`auto.offset.reset` chỉ áp dụng khi **chưa có offset đã commit**) hoặc `seek` theo timestamp (`offsetsForTimes`); replay phải **idempotent** và kiểm soát tốc độ (quota) để không ảnh hưởng production.
+3. **Schema evolution dài hạn:** event cũ vẫn phải đọc được → Schema Registry với `BACKWARD`/`FULL`, hoặc `*_TRANSITIVE` nếu replay từ đầu; event có **version**.
+4. **Compacted topic ≠ lịch sử:** compaction chỉ giữ giá trị cuối mỗi key → **không** dùng cho audit log đầy đủ.
+5. **GDPR với log bất biến:** (a) **không đưa PII vào event** (chỉ tham chiếu id; dữ liệu cá nhân ở kho riêng xoá được); (b) **crypto-shredding** — mã hoá PII bằng khoá theo người dùng rồi xoá khoá (🧠); (c) compacted topic + tombstone cho dữ liệu trạng thái, nhưng cleaner không tức thời và bản backup/tiered vẫn còn. Yêu cầu pháp lý cụ thể nằm ngoài phạm vi tài liệu này.
+6. **Toàn vẹn audit:** hạn chế quyền ghi/xoá topic qua ACL; sao chép sang kho chỉ-đọc cho lưu trữ dài hạn.
+
+**Hay hỏi tiếp:** Giữ event 7 năm trên Kafka? (cân nhắc chi phí và tiered storage hay chuyển sang kho lưu trữ lạnh qua Connect sink). Làm snapshot để replay nhanh? (read model/checkpoint ngoài Kafka).
+
+**Sai thường gặp:** "Kafka là database nên query trực tiếp"; "xoá bằng cách đặt retention ngắn rồi chờ" cho yêu cầu pháp lý khẩn; dùng compacted topic làm audit log.
+
+### S15. Thiết kế thống kê thời gian thực: đếm đơn mỗi 5 phút theo merchant, có dữ liệu đến muộn
+
+**Cách trả lời:**
+1. **Làm rõ:** độ trễ chấp nhận được; event đến muộn tối đa bao lâu; kết quả cuối cùng hay cập nhật liên tục; số merchant/đơn mỗi giây.
+2. **Input:** topic `orders`, **key = `merchantId`** để cùng merchant vào cùng partition (aggregate theo key cần cùng task).
+3. **Xử lý:** Kafka Streams, **event-time** (timestamp trong record), **tumbling window 5 phút**, `count()`; **grace period** (ví dụ 1–2 phút) cho event đến muộn; record muộn hơn grace bị bỏ — đo tỉ lệ bỏ.
+4. **State & chịu lỗi:** state store + changelog topic; `num.standby.replicas` để failover nhanh; `processing.guarantee=exactly_once_v2` nếu cần kết quả chính xác trong phạm vi Kafka.
+5. **Output:** vì aggregation là KTable, record muộn sẽ phát ra **cập nhật ghi đè** → hạ nguồn phải xử lý kiểu upsert; muốn chỉ kết quả cuối thì `suppress(untilWindowCloses)` (đổi lại độ trễ = window + grace). Sink bằng Connect vào DB/Elasticsearch, hoặc **Interactive Queries** để phục vụ trực tiếp.
+6. **Scale:** song song tối đa = số partition `orders`; merchant cực lớn → hot key (xem A14).
+7. **Failure mode:** restore state lớn mất thời gian; đổi topology không tương thích; consumer lag làm window "chậm" (stream time không tiến) — cần giám sát.
+
+**Hay hỏi tiếp:** Vì sao dùng event-time? (processing-time lệch khi hệ thống chậm/backfill). Muốn đếm duy nhất theo `orderId` (dedupe)? (state store lưu id đã thấy kèm TTL — cẩn thận kích thước state). Thay bằng ksqlDB/Flink? (ksqlDB là sản phẩm ngoài Apache Kafka; so sánh chi tiết chưa đối chiếu nguồn chính thức).
+
+**Sai thường gặp:** dùng processing-time rồi ngạc nhiên khi backfill cho số liệu sai; không đặt grace; để hot merchant làm nghẽn một partition.
+
+### S16. Nâng cấp lên Kafka 4.x và chuyển consumer sang giao thức rebalance mới
+
+**Cách trả lời:**
+1. **Điều kiện (tài liệu chính thức):** Kafka ≥ 4.0 **chỉ hỗ trợ KRaft**; cluster ZooKeeper phải **migrate sang KRaft trước** khi nâng (nếu cũ hơn 3.3 nên qua 3.9 trước). Client (cả Streams/Connect) phải ≥ **2.1** trước khi nâng broker lên 4.0.
+2. **Rolling upgrade:** từng broker một, quan sát hành vi/hiệu năng, rồi **finalize** (`kafka-features.sh`). Trước finalize còn đường lùi; sau khi finalize một số thay đổi metadata **không hạ cấp được**.
+3. **Đọc "notable changes"** từng phiên bản đi qua: ví dụ `linger.ms` mặc định 0 → 5 ms (đổi latency), MirrorMaker 1 bị gỡ, `DefaultPartitioner` bị gỡ. Chạy thử ở staging có tải giống production.
+4. **Chuyển sang KIP-848:** server bật khi finalize 4.0; **client chủ động** đổi `group.protocol=consumer` theo từng group (rolling). Chú ý ở 4.4: client-side assignor tuỳ biến chưa hỗ trợ, rack-aware chưa đầy đủ; sau khi group dùng protocol mới, cluster chỉ hạ cấp được tới ≥ 3.4.1. Client Go: kiểm tra thư viện có hỗ trợ.
+5. **Kế hoạch lùi:** giữ khả năng rollback client; không finalize cho tới khi ổn định; **tách từng thay đổi** (nâng broker ≠ đổi protocol consumer ≠ đổi config producer).
+6. **Migration ZooKeeper → KRaft cụ thể** (dual-write/migration mode): chưa được đọc kỹ trong tài liệu này — tra tài liệu 3.9 trước khi làm.
+
+**Hay hỏi tiếp:** Vì sao không nâng và finalize ngay? (mất đường lùi). Phát hiện client quá cũ? (kiểm tra phiên bản client đang kết nối — tra tài liệu Monitoring).
+
+**Sai thường gặp:** nâng thẳng từ ZK 2.x lên 4.x; finalize ngay sau khi nâng binary; bật nhiều thay đổi cùng lúc nên không biết nguyên nhân khi lỗi.
+
 ---
 
 ## Cheat-sheet, tóm tắt đêm trước phỏng vấn & nguồn
@@ -1015,6 +1280,29 @@ Người phỏng vấn level này muốn thấy bạn **giải thích được c
 
 > Mặc định **đổi theo phiên bản** — khi làm việc với cluster cũ, tra trang cấu hình đúng phiên bản.
 
+### Bản đồ chủ đề hay bị hỏi → câu hỏi trong tài liệu
+
+Danh sách này được đối chiếu với các bài tổng hợp câu hỏi phỏng vấn Kafka công khai (xem mục nguồn cuối trang) để chọn chủ đề; đáp án trong tài liệu **không sao chép** từ các trang đó mà dựa trên tài liệu chính thức của Kafka.
+
+| Chủ đề thường gặp | Câu hỏi |
+|---|---|
+| Khái niệm cơ bản (broker, topic, partition, offset, consumer group) | F1, F2, F5, F16 |
+| Thứ tự, key, partitioner, hot partition, multi-producer | F3, A13, A14, A26, S1 |
+| `acks`, retry, idempotence, batching, nén, tuning | F4, A1, A2, A9, A15, A16, S11 |
+| Offset, commit, delivery semantics, exactly-once | F6, F10, A3, S6 |
+| Replication, ISR, `min.insync.replicas`, unclean election, fsync | F7, F13, A1, A7, A8, S7, S12 |
+| Rebalance, timeout, lag, consumer stuck | F11, A4, A5, S4, S5, S10 |
+| Retention, compaction, tiered storage, dung lượng đĩa | F9, A6, A11, S13 |
+| KRaft/ZooKeeper, controller, nâng cấp, mở rộng cluster | F12, A12, A17, A23, S16 |
+| Retry, DLQ, poison message, notification | S2, S10 |
+| Outbox, CDC, đồng bộ DB → search | S1, S3 |
+| Schema Registry, schema evolution, message lớn | F19, A18, A24 |
+| Kafka Connect | F17, A19 |
+| Kafka Streams, state store, join, windowing, late data | F18, A20, A21, S15 |
+| Bảo mật (TLS/SASL/ACL), quota | A22 |
+| Monitoring, troubleshooting, sizing, multi-region | S4, S8, S9, S11, S12 |
+| Kafka vs RabbitMQ/SQS, share groups | F1, A10, A25 |
+
 ### Gợi ý lab (tự thực hành để hiểu sâu)
 
 1. Dựng cluster KRaft 3 broker bằng docker-compose; tạo topic RF=3, `min.insync.replicas=2`; `kill` một rồi hai broker; quan sát ISR bằng `kafka-topics.sh --describe` và lỗi `NotEnoughReplicas` ở producer `acks=all`.
@@ -1027,7 +1315,7 @@ Người phỏng vấn level này muốn thấy bạn **giải thích được c
 
 - Nội dung về hành vi/giá trị mặc định của Kafka được **đối chiếu với tài liệu chính thức Apache Kafka 4.4** (đọc ngày 13/12/2026); các link ở danh sách nguồn bên dưới đều trả HTTP 200 khi kiểm tra ngày 14/12/2026. Hành vi phụ thuộc phiên bản được ghi rõ (`từ 4.0`, `từ 4.1`…).
 - Các khuyến nghị thiết kế (cách đặt key, kiến trúc retry/DLQ, ước lượng dung lượng, thứ tự xử lý sự cố) là **kinh nghiệm/suy luận của người biên soạn** dựa trên các cơ chế trên — hợp lý nhưng không phải tuyên bố chính thức của Kafka.
-- Chưa chạy lab trên cluster thật; chưa có review độc lập. Một số chủ đề (Cruise Control, ksqlDB, vận hành Kerberos, migration ZooKeeper → KRaft chi tiết, so sánh với Pulsar/RabbitMQ/SQS) **chưa được đối chiếu nguồn** nên chỉ nhắc ở mức khái niệm.
+- Danh sách chủ đề câu hỏi được đối chiếu với các bài tổng hợp câu hỏi phỏng vấn công khai (mục cuối). Chưa chạy lab trên cluster thật; chưa có review độc lập. Một số chủ đề (Cruise Control, ksqlDB, vận hành Kerberos, migration ZooKeeper → KRaft chi tiết, so sánh với Pulsar/RabbitMQ/SQS) **chưa được đối chiếu nguồn** nên chỉ nhắc ở mức khái niệm.
 - Số liệu trong các ví dụ (MB/s, TB…) là **giả định minh hoạ**, không phải benchmark.
 
 ### Nguồn tham khảo
@@ -1059,3 +1347,14 @@ Người phỏng vấn level này muốn thấy bạn **giải thích được c
 - [microservices.io — Transactional outbox](https://microservices.io/patterns/data/transactional-outbox.html)
 - [Confluent — chọn số partition](https://www.confluent.io/blog/how-choose-number-topics-partitions-kafka-cluster/)
 - [Confluent — Schema evolution & compatibility](https://docs.confluent.io/platform/current/schema-registry/fundamentals/schema-evolution.html)
+
+#### Các bài tổng hợp câu hỏi phỏng vấn đã tham khảo (chỉ để chọn chủ đề, không dùng làm nguồn kỹ thuật)
+
+- [Top 45 Kafka Interview Questions (Internshala)](https://internshala.com/blog/kafka-interview-questions-and-answers/)
+- [Apache Kafka interview questions for data engineers (DEV Community)](https://dev.to/gowthampotureddi/apache-kafka-interview-questions-for-data-engineers-topics-partitions-consumer-groups--2n3f)
+- [Kafka Interview Q&A — Core Concepts (nitinkc)](https://nitinkc.github.io/Kafka-Learning/interview-guide/01-core-concepts-qa)
+- [Kafka interview questions (Adaface)](https://www.adaface.com/blog/kafka-interview-questions/)
+- [Kafka Interview Prep (sde-bible)](https://0xssompw.github.io/sde-bible/kafka-qa/book/print.html)
+- [Apache Kafka Streams interview questions (interviewprep.org)](https://interviewprep.org/apache-kafka-streams-interview-questions/)
+
+Các trang này là bài của bên thứ ba, không phải tài liệu chính thức; một số khẳng định trong đó (ví dụ về assignor mặc định hay hành vi theo phiên bản) không khớp tài liệu 4.4 nên **không** được dùng lại.
