@@ -20,6 +20,8 @@ Mọi tuyên bố kỹ thuật quan trọng trong tài liệu được gắn m�
 | `🧠 Suy luận` | Nhận định kỹ thuật/kinh nghiệm vận hành do người biên soạn tổng hợp từ các cơ chế đã có nguồn. **Không phải** tuyên bố chính thức của Apache Kafka. | Trình bày như "theo kinh nghiệm/ suy ra từ cơ chế", không nói như spec. |
 | `⚠️ CHƯA KIỂM CHỨNG` | Kiến thức đến từ trí nhớ/kinh nghiệm nhưng **chưa đối chiếu được** với nguồn trong phiên biên soạn (nguồn không tải được, hoặc không tìm thấy câu tương ứng). | Phải xác minh lại (xem Phụ lục C) trước khi khẳng định chắc chắn. |
 
+**Ký hiệu tham chiếu chéo.** Mã mục của các Phần A–E (A1–A5, B1–B6, C1–C5, D1–D3, E1–E9) và mã câu hỏi Level 2 (A1–A16) dùng chung chữ `A`. Quy ước: **`§A1`–`§A5`** = mục trong *Phần A*; **`câu A1`–`câu A16`** = câu hỏi Level 2; `A6`–`A16` không trùng nên có thể viết gọn. `F#`/`S#` = câu hỏi Level 1/Level 3; `P#`/`G#` = kịch bản production/pattern.
+
 Nguyên tắc: **không có nhãn nguồn = không phải tuyên bố kỹ thuật mới** (chỉ là cách diễn đạt/ví dụ minh hoạ). Ví dụ code và số liệu minh hoạ là **giả định ví dụ**, không phải benchmark.
 
 **Gắn version:** hành vi phụ thuộc version luôn ghi rõ, ví dụ `(≥ 4.0)`, `(từ 4.1)`. Nếu không ghi version thì hành vi đó đúng với dòng 4.4 theo tài liệu 4.4.
@@ -194,7 +196,7 @@ bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic orders \
 
 **⑤ Use case.** Chọn **key** = khoá nghiệp vụ cần thứ tự (userId, accountId, orderId). Không key → phân phối "sticky" theo batch để tối ưu batching [CFG-P `partitioner.class`].
 
-**⑥ Trade-off.** Nhiều partition → song song hoá cao hơn nhưng tăng chi phí (file handle, bộ nhớ, thời gian recovery/election; xem E7). **Số partition không nên giảm; tăng partition làm đổi ánh xạ `hash(key) mod N`** → thứ tự theo key bị "gãy" giữa trước/sau khi tăng (🧠 Suy luận từ cơ chế hash-by-key [DESIGN – The Producer]; tài liệu 4.4 cảnh báo khi tăng partition: metadata chưa lan truyền ngay, có khoảng producer/consumer chưa thấy partition mới [OPS]).
+**⑥ Trade-off.** Nhiều partition → song song hoá cao hơn nhưng tăng chi phí (file handle, bộ nhớ, thời gian recovery/election; xem E7). **Số partition không thể giảm ("Kafka does not currently support reducing the number of partitions" [OPS]); tăng partition làm đổi ánh xạ `hash(key) mod N`** → thứ tự theo key bị "gãy" giữa trước/sau khi tăng (🧠 Suy luận từ cơ chế hash-by-key [DESIGN – The Producer]; tài liệu 4.4 cảnh báo khi tăng partition: metadata chưa lan truyền ngay, có khoảng producer/consumer chưa thấy partition mới [OPS]).
 
 **⑦ Lỗi thường gặp.**
 - Giả định thứ tự toàn topic. Chỉ có thứ tự **trong partition** [DESIGN].
@@ -389,7 +391,7 @@ Hai metric then chốt: `UnderReplicatedPartitions` (|ISR| < |tất cả replica
 | RF | `min.insync.replicas` | ISR hiện tại | Ghi có thành công? | Mất 1 broker thêm — mất dữ liệu đã ack? |
 |---|---|---|---|---|
 | 3 | 2 | 3 | Có (chờ cả 3 ack) | Không (còn ≥ 2 bản) |
-| 3 | 2 | 2 | Có (chờ 2 ack) | Không nếu mất 1 trong 2 → vẫn còn 1 bản trên đĩa nhưng ISR=1 < 2 → ghi bị từ chối; dữ liệu đã ack còn 1 bản |
+| 3 | 2 | 2 | Có (chờ 2 ack) | Dữ liệu đã ack **không mất** (còn 1 bản đầy đủ), nhưng ISR còn 1 < 2 nên các ghi mới bị từ chối cho tới khi có replica quay lại ISR |
 | 3 | 2 | 1 | **Không** (`NotEnoughReplicas`) — partition **đọc được, không ghi được** | — |
 | 3 | 1 | 1 | Có, nhưng độ bền chỉ 1 bản | **Có thể mất** nếu broker duy nhất chết |
 | 2 | 1 | 1 | Có | **Có thể mất** (ví dụ trong [DESIGN]) |
@@ -692,7 +694,7 @@ try (var c = new KafkaConsumer<String,String>(props)) {
 
 **④ Ví dụ cấu hình.**
 ```properties
-# Bật protocol mới (client Java ≥ 4.0, broker ≥ 4.0 với group.version bật)
+# Bật protocol mới (client Java ≥ 4.0; broker ≥ 4.0 đã finalize nâng cấp — server tự bật protocol khi finalize [UP40])
 group.protocol=consumer
 group.remote.assignor=uniform
 # Classic + giảm rebalance khi deploy:
@@ -1026,12 +1028,12 @@ Chạy bằng `bin/connect-mirror-maker.sh connect-mirror-maker.properties --clu
 **① Mục đích.** Mã hoá đường truyền (TLS), xác thực (authentication) và phân quyền (authorization) theo principal.
 
 **② Cơ chế.**
-- **TLS/SSL**: mã hoá + (tuỳ chọn) xác thực client bằng certificate. Lưu ý hiệu năng: bật SSL làm **mất tối ưu zero-copy `sendfile`** (A3) [DESIGN – Efficiency].
-- **SASL** (tài liệu 4.4 có các mục) [SEC-SASL]: `SASL/PLAIN` (**chỉ nên dùng với SSL** để mật khẩu không đi rõ trên đường truyền), `SASL/SCRAM`, `SASL/OAUTHBEARER` (từ 4.0 có system property `org.apache.kafka.sasl.oauthbearer.allowed.urls` để giới hạn URL token/JWKS, mặc định rỗng [UP40]; **4.4:** broker fail-fast khi có JWKS endpoint mà thiếu `sasl.oauthbearer.expected.audience`/`expected.issuer` — có thể nới bằng `sasl.oauthbearer.allow.unverified.audience/issuer` [UP44]). Kerberos/GSSAPI: ⚠️ CHƯA KIỂM CHỨNG mục tương ứng trong phiên này.
+- **TLS/SSL**: mã hoá + (tuỳ chọn) xác thực client bằng certificate. Lưu ý hiệu năng: bật SSL làm **mất tối ưu zero-copy `sendfile`** (§A3) [DESIGN – Efficiency].
+- **SASL** (tài liệu 4.4 có các mục) [SEC-SASL]: `SASL/PLAIN` (**chỉ nên dùng với SSL** để mật khẩu không đi rõ trên đường truyền), `SASL/SCRAM`, `SASL/OAUTHBEARER` (từ 4.0 có system property `org.apache.kafka.sasl.oauthbearer.allowed.urls` để giới hạn URL token/JWKS, mặc định rỗng [UP40]; **4.4:** broker fail-fast khi có JWKS endpoint mà thiếu `sasl.oauthbearer.expected.audience`/`expected.issuer` — có thể nới bằng `sasl.oauthbearer.allow.unverified.audience/issuer` [UP44]). **Kerberos/GSSAPI**: mục *Authentication using SASL/Kerberos* — cần một Kerberos server (có thể dùng Active Directory sẵn có), mỗi broker và mỗi người dùng/tiến trình client có một **principal** (`kafka/{hostname}@{REALM}`, kèm keytab); broker đặt `sasl.enabled.mechanisms=GSSAPI`, `sasl.mechanism.inter.broker.protocol=GSSAPI`, `sasl.kerberos.service.name=kafka` (phải khớp tên principal của broker); client cấu hình JAAS với `Krb5LoginModule`; mọi host phải phân giải được bằng FQDN [SEC-SASL]. (Chi tiết vận hành ticket/renew/keytab: ⚠️ chưa đọc.)
 - **Authorization (ACL)**: cơ chế pluggable qua `authorizer.class.name`; implementation mặc định lưu ACL trong cluster metadata: `org.apache.kafka.metadata.authorizer.StandardAuthorizer`; tài nguyên **không có ACL nào khớp thì bị từ chối** (chỉ super user truy cập được), muốn ngược lại phải đặt `allow.everyone.if.no.acl.found=true` [SEC-ACL].
 - **Principal** là định danh dùng cho ACL và quota (user principal + client-id) [DESIGN – Quotas].
 
-**③ Kiến trúc & tương tác.** Mỗi *listener* của broker gắn một giao thức bảo mật (`PLAINTEXT`/`SSL`/`SASL_PLAINTEXT`/`SASL_SSL`); lớp xác thực (TLS/SASL) sinh ra **principal**, lớp **authorizer** dùng principal đó + tài nguyên + thao tác để cho phép/từ chối; quota cũng gắn vào cùng principal [SEC-SSL], [SEC-SASL], [SEC-ACL], [DESIGN – Quotas] (tên giao thức listener: ⚠️ đối chiếu [SEC-SASL] khi cấu hình).
+**③ Kiến trúc & tương tác.** Mỗi *listener* của broker gắn một giao thức bảo mật (`PLAINTEXT`/`SSL`/`SASL_PLAINTEXT`/`SASL_SSL`); lớp xác thực (TLS/SASL) sinh ra **principal**, lớp **authorizer** dùng principal đó + tài nguyên + thao tác để cho phép/từ chối; quota cũng gắn vào cùng principal [SEC-SSL], [SEC-SASL], [SEC-ACL], [DESIGN – Quotas] (SASL có thể chạy trên `PLAINTEXT` hoặc `SSL` làm tầng truyền tải, tương ứng giao thức `SASL_PLAINTEXT` hoặc `SASL_SSL`; với `SASL_SSL` phải cấu hình thêm SSL [SEC-SASL]).
 
 **④ Ví dụ.**
 ```properties
@@ -1090,7 +1092,7 @@ bin/kafka-configs.sh --bootstrap-server localhost:9092 --alter \
 7. Điểm yếu cần thừa nhận: **TLS mất zero-copy** [DESIGN]; chi phí nén CPU; nhiều partition tăng overhead.
 
 **② Chọn số partition** — công thức thô theo [CF-PARTITIONS]: đo thông lượng một partition cho produce `p` và consume `c`, mục tiêu `t` → cần **ít nhất `max(t/p, t/c)` partition**. Chi phí của nhiều partition (theo bài này, viết cho bối cảnh ZooKeeper nên một số chi tiết về controller/ZK ⚠️ có thể đã lỗi thời sau KRaft): nhiều **file handle** hơn (mỗi segment mở file log + index); khả năng **không khả dụng** lâu hơn khi broker chết (phải chuyển leader từng partition; tắt broker "sạch" thì controller dời leader từng cái, mỗi cái vài ms); thêm latency replication và bộ nhớ phía client. Bổ sung: OS-level `vm.max_map_count` cần chú ý khi broker có rất nhiều partition [HW]; động cơ KIP-500 là hỗ trợ nhiều partition hơn [KIP-500].
-Quy tắc 🧠: *chọn số partition theo mức song song consumer tối đa mong muốn và mục tiêu thông lượng, chừa dư địa tăng trưởng, nhưng không "cho chắc" quá lớn; nhớ rằng đổi số partition làm remap key (A2).*
+Quy tắc 🧠: *chọn số partition theo mức song song consumer tối đa mong muốn và mục tiêu thông lượng, chừa dư địa tăng trưởng, nhưng không "cho chắc" quá lớn; nhớ rằng đổi số partition làm remap key (§A2).*
 
 **③ Ước lượng dung lượng (ví dụ số liệu **giả định**, chỉ để minh hoạ phép tính):**
 - Ingress 50 MB/s, RF=3, retention 3 ngày → lưu trữ ≈ `50 MB/s × 86400 × 3 × 3 ≈ 38,9 TB` (+ headroom 20–30% 🧠).
@@ -1186,7 +1188,7 @@ m, err := r.ReadMessage(context.Background())   // tự commit offset khi có Gr
 **⑥ Trade-off.** cgo: build/cross-compile/độ trễ gọi C phức tạp hơn nhưng tận dụng thư viện C chín muồi; pure Go: dễ build, kiểm soát luồng/goroutine hơn nhưng phải kiểm tra từng tính năng (EOS, KIP-848) của *từng* thư viện (🧠).
 
 **⑦ Lỗi thường gặp khi dùng Go (🧠 kinh nghiệm; mỗi điểm là hệ quả của cơ chế đã nêu):**
-1. **Thứ tự theo partition**: nếu "goroutine per message" thì mất thứ tự — chỉ song song hoá *giữa các partition/key*, giữ tuần tự trong từng partition (A2, C3).
+1. **Thứ tự theo partition**: nếu "goroutine per message" thì mất thứ tự — chỉ song song hoá *giữa các partition/key*, giữ tuần tự trong từng partition (§A2, C3).
 2. **Commit sau khi xử lý xong** (at-least-once); thư viện auto-commit kiểu `ReadMessage` (kafka-go) có thể commit *trước khi* handler hoàn tất — cần nắm rõ hành vi để không mất message (D1).
 3. **Graceful shutdown**: dừng nhận, xử lý nốt, commit, rời group (tránh chờ `session.timeout.ms`) [SRC-KC: leave group khi close].
 4. **Rebalance callback**: cleanup trước khi mất partition; với cooperative/KIP-848, callback assign/revoke là *incremental* (C4).
@@ -1374,7 +1376,7 @@ Kèm: callback luôn log/đếm lỗi; alert `UnderMinIsrPartitionCount>0` [MON]
 3. **Broker**: `RequestHandlerAvgIdlePercent`/`NetworkProcessorAvgIdlePercent` (lý tưởng > 0.3) [MON]; đĩa/page cache; TLS làm mất zero-copy [DESIGN]; replication fan-out (RF).
 4. **Consumer**: lag tăng đều → xử lý chậm hơn tốc độ vào → tăng song song (partition + consumer) hoặc tối ưu handler. **Consumer > partition thì thừa** (chỉ share group mới vượt được) [DESIGN – The Share Consumer].
 5. **Mở rộng broker**: thêm broker không tự dời partition cũ → cần reassign (`kafka-reassign-partitions.sh`) [OPS]; theo dõi `ReassigningPartitions` [MON]; tài liệu vận hành có ví dụ `kafka-reassign-partitions.sh … --execute … --throttle <bytes/s>` để giới hạn băng thông reassign [OPS].
-6. **Mở rộng topic**: tăng partition → remap key (A2/P2).
+6. **Mở rộng topic**: tăng partition → remap key (§A2/P2).
 
 **Back-of-envelope (số giả định):** 20k msg/s × 1 KiB ≈ 20 MB/s ingress; RF=3 → ~40 MB/s replication traffic ngoài ingress; nếu 3 consumer group đọc hết → ~60 MB/s egress. (Chỉ minh hoạ cách tính.)
 
@@ -1411,7 +1413,7 @@ Kèm: callback luôn log/đếm lỗi; alert `UnderMinIsrPartitionCount>0` [MON]
 |---|---|---|
 | **Event-driven microservices** | Service phát *event* (đã xảy ra), service khác phản ứng, tách rời thời gian | Consumer group độc lập đọc cùng topic; replay vì log giữ lại [DESIGN] |
 | **Transactional Outbox + CDC** | Ghi state + outbox trong một DB transaction; Debezium chuyển ra Kafka | At-least-once → idempotent consumer (D3) [MS-OUTBOX], [DBZ-OUTBOX] |
-| **Event sourcing / CQRS** | Log event là nguồn sự thật; read model dựng từ replay | Compaction chỉ giữ *trạng thái mới nhất mỗi key*, **không** phải lịch sử đầy đủ [DESIGN – Log Compaction]; cần retention dài/tiered storage cho replay (A5) |
+| **Event sourcing / CQRS** | Log event là nguồn sự thật; read model dựng từ replay | Compaction chỉ giữ *trạng thái mới nhất mỗi key*, **không** phải lịch sử đầy đủ [DESIGN – Log Compaction]; cần retention dài/tiered storage cho replay (§A5) |
 | **Saga (orchestration/choreography)** | Chuỗi giao dịch cục bộ + bù trừ | Mỗi bước idempotent; theo dõi trạng thái bằng event (🧠) |
 | **Stream processing / materialized view** | Aggregation, join trên stream | Kafka Streams, changelog + state store (E3) |
 | **Data integration (CDC/ETL)** | Kafka Connect nối DB↔Kafka↔sink | E2 |
@@ -1419,7 +1421,7 @@ Kèm: callback luôn log/đếm lỗi; alert `UnderMinIsrPartitionCount>0` [MON]
 | **Retry/DLQ topics** | Xử lý lỗi không chặn luồng | P4 |
 | **Claim-check** | Payload lớn lưu ngoài (S3), event mang tham chiếu | Giới hạn ~1 MiB/batch mặc định [CFG-B] |
 
-**Thiết kế topic (🧠):** *đặt tên* theo `<domain>.<entity>.<event-type>.<version>`; *một topic = một loại event có cùng schema/vòng đời*; chọn key theo thực thể cần thứ tự; tránh "một topic cho mỗi entity" (bùng nổ topic/partition, E7); cân nhắc retention & compaction theo mục đích (A4); đặt `min.insync.replicas` & RF tường minh (đừng dựa vào auto-create với `default.replication.factor`=1 [CFG-B]).
+**Thiết kế topic (🧠):** *đặt tên* theo `<domain>.<entity>.<event-type>.<version>`; *một topic = một loại event có cùng schema/vòng đời*; chọn key theo thực thể cần thứ tự; tránh "một topic cho mỗi entity" (bùng nổ topic/partition, E7); cân nhắc retention & compaction theo mục đích (§A4); đặt `min.insync.replicas` & RF tường minh (đừng dựa vào auto-create với `default.replication.factor`=1 [CFG-B]).
 
 **Anti-pattern (🧠):** dùng Kafka như database truy vấn; request/reply đồng bộ qua Kafka cho đường nóng; payload khổng lồ; quá nhiều partition "cho chắc"; consumer không idempotent; không giám sát DLQ; chia sẻ một consumer group giữa các ứng dụng không liên quan.
 
@@ -1474,7 +1476,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 ### F2. Topic, partition, offset và record là gì? Offset có duy nhất trên toàn topic không?
 - **Đáp án kỳ vọng:** Topic = luồng logic; partition = log có thứ tự, đơn vị song song/phân tán; offset = số nguyên 64-bit **chỉ duy nhất trong một partition**; record = (key, value, headers, timestamp). Định danh một message = (topic, partition, offset).
 - **Cơ chế:** mỗi partition là một thư mục (`my-topic-0`…) gồm các segment đặt tên theo offset đầu [IMPL-LOG]; offset là bộ đếm theo partition [IMPL-LOG]; record gói trong *record batch* [MSGFMT].
-- **Follow-up:** (1) Chuyện gì xảy ra với offset sau compaction? (offset không đổi, có thể có "lỗ hổng" [DESIGN – Log Compaction Basics]) (2) Record batch header chứa gì? (A2)
+- **Follow-up:** (1) Chuyện gì xảy ra với offset sau compaction? (offset không đổi, có thể có "lỗ hổng" [DESIGN – Log Compaction Basics]) (2) Record batch header chứa gì? (§A2)
 - **Sai:** "offset duy nhất toàn topic"; "offset là số thứ tự message của producer".
 - **Đánh giá:** nền tảng chính xác; phân biệt phạm vi offset.
 
@@ -1488,7 +1490,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 ### F4. Producer gửi message như thế nào? `acks` là gì?
 - **Đáp án kỳ vọng:** `send()` bất đồng bộ: serialize → chọn partition → thêm vào buffer theo batch → thread nền gửi tới **leader**. `acks`: `0` không chờ; `1` leader ghi xong là ack; `all` chờ **toàn bộ ISR**. Mặc định hiện nay `acks=all`, idempotence bật.
 - **Cơ chế:** RecordAccumulator + Sender (C1) [SRC-RA], [SRC-SENDER]; định nghĩa `acks` [CFG-P]; mặc định `acks=all`, `enable.idempotence=true` [CFG-P], [SRC-KP].
-- **Follow-up:** (1) `linger.ms`, `batch.size`? (5 ms/16 KiB; 4.0 đổi từ 0) (2) `send()` lỗi thì làm gì? (callback; không re-send mù) (3) `acks=all` có đủ để không mất dữ liệu? (A1)
+- **Follow-up:** (1) `linger.ms`, `batch.size`? (5 ms/16 KiB; 4.0 đổi từ 0) (2) `send()` lỗi thì làm gì? (callback; không re-send mù) (3) `acks=all` có đủ để không mất dữ liệu? (câu A1)
 - **Sai:** "`acks=all` = ghi ra đĩa trên mọi replica"; "`send()` là đồng bộ".
 - **Đánh giá:** hiểu đường đi của message & tham số quan trọng.
 
@@ -1530,7 +1532,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 ### F10. At-most-once, at-least-once, exactly-once là gì? Kafka mặc định là gì?
 - **Đáp án kỳ vọng:** như D1. Mặc định thực dụng: **at-least-once** (producer `acks=all`+idempotence; consumer xử lý rồi commit). Exactly-once trong Kafka dùng transactions; end-to-end cần idempotent consumer.
 - **Cơ chế:** [DESIGN – Message Delivery Semantics], [DESIGN – Using Transactions].
-- **Follow-up:** (1) Exactly-once có thật không? (A5) (2) Idempotent producer chống gì? (A3)
+- **Follow-up:** (1) Exactly-once có thật không? (câu A5) (2) Idempotent producer chống gì? (câu A3)
 - **Sai:** "Kafka exactly-once mặc định"; "idempotence = EOS".
 - **Đánh giá:** phân biệt phạm vi, không dùng thuật ngữ bừa bãi.
 
@@ -1661,7 +1663,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 ### A13. Segment, index và retention hoạt động ra sao? Retention có chính xác từng message không?
 - **Đáp án kỳ vọng:** Mỗi partition = thư mục segment, đặt tên theo offset đầu; append vào active segment, roll khi đạt `segment.bytes` (1 GiB) hoặc `segment.ms` (7 ngày). Đọc theo offset: tìm segment (binary search trên dải offset in-memory), dùng **offset index thưa** (~4096 byte/entry) nhảy gần vị trí rồi quét; time index cho tra theo thời gian. **Retention theo segment**: segment bị xoá khi đủ điều kiện (kiểm tra mỗi 5 phút) → dữ liệu có thể tồn tại lâu hơn `retention.ms`; active segment không bị xoá.
 - **Cơ chế:** [IMPL-LOG], [CFG-T `segment.bytes/segment.ms/index.interval.bytes`], [CFG-B `log.retention.check.interval.ms`], [SRC-LOG] (`LogSegment`: log + index + txnIndex).
-- **Follow-up:** (1) Vì sao `segment.bytes` quá nhỏ gây hại? (nhiều file/handle; 4.0 nâng tối thiểu lên 1 MiB — [UP40]) (2) Làm sao tìm offset theo timestamp? (time index/ListOffsets — [OPS] nhắc `by_duration`)
+- **Follow-up:** (1) Vì sao `segment.bytes` quá nhỏ gây hại? (nhiều file/handle; 4.0 nâng tối thiểu lên 1 MiB — [UP40]) (2) Làm sao tìm offset theo timestamp? (dùng time index; client gọi `KafkaConsumer.offsetsForTimes` [SRC-KC])
 - **Sai:** "retention xoá từng message khi hết hạn".
 - **Đánh giá:** hiểu storage engine ở mức triển khai.
 
@@ -1696,7 +1698,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 ### S1. Thiết kế pipeline sự kiện đơn hàng / thanh toán (order → payment → inventory → notification)
 - **Đáp án kỳ vọng:**
   1. *Làm rõ:* mất message có chấp nhận không (thanh toán: **không**); thứ tự cần theo thực thể nào (theo `orderId`); độ trễ; số đơn/giây; ai là consumer.
-  2. *Topic & key:* `orders.events` (key = `orderId`) để mọi sự kiện của một đơn nằm cùng partition → thứ tự theo đơn được giữ [DESIGN]. Không dùng "một topic mỗi đơn" (topic explosion — G1). Số partition chọn theo mức song song tối đa của consumer + dư địa tăng trưởng, vì đổi số partition làm remap key (A2, E7).
+  2. *Topic & key:* `orders.events` (key = `orderId`) để mọi sự kiện của một đơn nằm cùng partition → thứ tự theo đơn được giữ [DESIGN]. Không dùng "một topic mỗi đơn" (topic explosion — G1). Số partition chọn theo mức song song tối đa của consumer + dư địa tăng trưởng, vì đổi số partition làm remap key (§A2, E7).
   3. *Độ bền:* RF=3, `min.insync.replicas=2`, `acks=all`, `enable.idempotence=true`, `unclean.leader.election.enable=false`, rải broker qua ≥3 AZ (`broker.rack`) [OPS, CFG-T, DESIGN]. Chấp nhận: mất 1 AZ vẫn ghi được; mất 2 AZ → ghi bị từ chối (chọn *nhất quán hơn sẵn sàng*).
   4. *Ghi sự kiện không bị dual-write:* service ghi DB + bảng **outbox** trong *một* transaction DB, Debezium/Connect đọc outbox đẩy vào Kafka (D3) [DBZ-OUTBOX, MS-OUTBOX]. Không "ghi DB rồi `send()`" (một trong hai có thể thất bại).
   5. *Consumer:* at-least-once + **idempotent consumer** (bảng `processed_events` hoặc khoá tự nhiên + upsert/`UNIQUE`), commit offset *sau* khi xử lý; mỗi bước (payment, inventory) là một consumer group riêng (D1, D3).
@@ -1704,8 +1706,8 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
   7. *Schema:* Avro/Protobuf + Schema Registry, compatibility `BACKWARD` hoặc `FULL`; thêm field có default (E1) [CF-SR-EVOL].
   8. *Lỗi:* retry có giới hạn + DLQ (P4); alert theo **consumer lag** và **UnderReplicatedPartitions/ISR shrink** (E8).
   9. *Ước lượng:* ví dụ 2 000 đơn/s × 1 KB × 5 sự kiện/đơn ≈ 10 MB/s ingress; RF=3 → ≈ 20 MB/s replication nội bộ; retention 7 ngày ≈ `10 MB/s × 86400 × 7 × 3 ≈ 18 TB` (🧠 phép tính — dùng công thức E7).
-- **Cơ chế bên dưới:** thứ tự theo key = thứ tự trong *một partition*; `acks=all` + `min.insync.replicas` quyết định cái gì được coi là "committed" (B3); outbox đổi bài toán *dual-write* thành *một transaction cục bộ + sao chép log* (D3); EOS của Kafka **không** bao phủ DB (A5).
-- **Follow-up:** (1) Hai sự kiện của cùng một đơn nằm ở hai partition khác nhau thì sao? (mất thứ tự — thiết kế sai key). (2) Hot key (một merchant cực lớn)? (P2: key phức hợp, hoặc chấp nhận thứ tự yếu hơn trong phạm vi phụ). (3) Muốn "exactly-once" cho trừ kho? (idempotent consumer + unique constraint; transaction Kafka chỉ giúp Kafka→Kafka). (4) Cần replay để dựng lại read model? (đặt retention đủ dài hoặc tiered storage / compacted topic — A4/A5). (5) Debezium làm gì khi restart? (at-least-once → consumer phải idempotent) [DBZ-OUTBOX].
+- **Cơ chế bên dưới:** thứ tự theo key = thứ tự trong *một partition*; `acks=all` + `min.insync.replicas` quyết định cái gì được coi là "committed" (B3); outbox đổi bài toán *dual-write* thành *một transaction cục bộ + sao chép log* (D3); EOS của Kafka **không** bao phủ DB (câu A5).
+- **Follow-up:** (1) Hai sự kiện của cùng một đơn nằm ở hai partition khác nhau thì sao? (mất thứ tự — thiết kế sai key). (2) Hot key (một merchant cực lớn)? (P2: key phức hợp, hoặc chấp nhận thứ tự yếu hơn trong phạm vi phụ). (3) Muốn "exactly-once" cho trừ kho? (idempotent consumer + unique constraint; transaction Kafka chỉ giúp Kafka→Kafka). (4) Cần replay để dựng lại read model? (đặt retention đủ dài hoặc tiered storage / compacted topic — §A4/§A5). (5) Debezium làm gì khi restart? (at-least-once → consumer phải idempotent) [DBZ-OUTBOX].
 - **Sai thường gặp:** `acks=1` cho thanh toán; key ngẫu nhiên/null "cho cân tải" rồi đòi thứ tự theo đơn; "dùng transaction Kafka là DB và Kafka nhất quán"; commit offset trước khi xử lý.
 - **Đánh giá:** chọn key/partition có lý do; hiểu dual-write; chọn semantics giao nhận có chủ đích; nêu được failure mode & ước lượng.
 
@@ -1743,9 +1745,9 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
   2. *Chỉ một partition lag* → hot key/skew, hoặc **poison pill** kẹt, hoặc consumer sở hữu partition đó chậm/GC.
   3. *Mọi partition lag, consumer vẫn chạy* → xử lý chậm (phụ thuộc downstream: DB/HTTP), batch quá nhỏ/lớn, `max.poll.records` không hợp; CPU/IO consumer; mạng.
   4. *Lag kèm rebalance liên tục* → `max.poll.interval.ms` bị vượt, deploy, consumer crash-loop (P3); xem log `Revoke/Assign`, `CommitFailedException`.
-  5. *Consumer idle nhưng lag không giảm* → consumer không có partition (số consumer > số partition), hoặc bị `pause()` quên `resume()`, hoặc đang `read_committed` bị **LSO kẹt** vì transaction mở lâu (A4) [DESIGN, CFG-C].
+  5. *Consumer idle nhưng lag không giảm* → consumer không có partition (số consumer > số partition), hoặc bị `pause()` quên `resume()`, hoặc đang `read_committed` bị **LSO kẹt** vì transaction mở lâu (câu A4) [DESIGN, CFG-C].
   6. *Vấn đề broker:* `UnderReplicatedPartitions`, request latency, disk I/O, throttle quota (E6) — consumer bị quota delay cũng làm lag tăng; metric `throttle-time` theo client có trong [MON].
-  7. *Hành động:* sửa nguyên nhân gốc trước; thêm consumer **chỉ có tác dụng đến giới hạn số partition**; tăng partition là thay đổi có hậu quả (remap key, A2) — không phải nút bấm khẩn cấp.
+  7. *Hành động:* sửa nguyên nhân gốc trước; thêm consumer **chỉ có tác dụng đến giới hạn số partition**; tăng partition là thay đổi có hậu quả (remap key, §A2) — không phải nút bấm khẩn cấp.
 - **Cơ chế bên dưới:** lag = `log-end-offset − committed offset` của group trên từng partition; lag không phản ánh "thời gian chậm" nếu rate đổi nên cần cả *lag theo thời gian* (🧠). Một partition chỉ được **một consumer** trong group xử lý ⇒ song song tối đa = số partition [DESIGN].
 - **Follow-up:** (1) Lag = 0 nhưng người dùng vẫn thấy trễ? (consumer đã commit trước khi xử lý xong; hoặc trễ phía producer/outbox). (2) Cách xử lý poison pill khẩn cấp? (bỏ qua bằng `seek` + ghi DLQ — có chủ đích, có ghi nhận). (3) Autoscale consumer theo lag? (hợp lý nhưng phải tính rebalance và trần = số partition; KIP-848/static membership giảm chi phí — C4).
 - **Sai thường gặp:** "thêm consumer là hết lag"; "restart cả group" (gây rebalance, mất thời gian); tin vào một con số lag tổng.
@@ -1753,7 +1755,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 
 ### S5. Troubleshooting: "rebalance storm" sau mỗi lần deploy
 - **Đáp án kỳ vọng:**
-  1. *Giải thích hiện tượng:* rolling restart N pod ⇒ N lần member rời/vào ⇒ với giao thức **eager**, mỗi lần là một **stop-the-world** toàn group; consumer cũng có thể bị đá do `max.poll.interval.ms` (E: xử lý lâu) hoặc `session.timeout.ms` (pod bị giết/SIGKILL không rời group sạch) (A6, A7).
+  1. *Giải thích hiện tượng:* rolling restart N pod ⇒ N lần member rời/vào ⇒ với giao thức **eager**, mỗi lần là một **stop-the-world** toàn group; consumer cũng có thể bị đá do `max.poll.interval.ms` (xử lý một batch quá lâu — A7) hoặc `session.timeout.ms` (pod bị giết/SIGKILL không rời group sạch) (A6, A7).
   2. *Biện pháp theo thứ tự ưu tiên:*
      - **Shutdown êm:** bắt SIGTERM → `consumer.wakeup()`/`close()` để member rời group chủ động (rebalance nhanh hơn chờ hết session timeout) (E9).
      - **Cooperative sticky** (`partition.assignment.strategy=CooperativeStickyAssignor`) để chỉ chuyển phần cần thiết [KIP-429, CFG-C].
@@ -1776,7 +1778,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
   4. *Khắc phục phía producer:* `enable.idempotence=true` (mặc định từ 3.0 — [KIP-679]); outbox cho dual-write; transactional producer nếu là Kafka→Kafka (D2).
   5. *Đối soát (reconciliation)* định kỳ giữa ledger và Kafka/payment provider; quy trình hoàn tiền.
   6. *Không "sửa" bằng cách đổi sang at-most-once* (sẽ đổi lỗi trùng thành lỗi mất).
-- **Cơ chế bên dưới:** idempotent producer chỉ dedupe **trong một session producer** và theo từng partition (A3); EOS của Kafka không bao phủ side-effect ngoài Kafka (A5, D1); commit offset và side-effect không nằm trong cùng transaction nên luôn có cửa sổ trùng (D1) [DESIGN].
+- **Cơ chế bên dưới:** idempotent producer chỉ dedupe **trong một session producer** và theo từng partition (câu A3); EOS của Kafka không bao phủ side-effect ngoài Kafka (câu A5, D1); commit offset và side-effect không nằm trong cùng transaction nên luôn có cửa sổ trùng (D1) [DESIGN].
 - **Follow-up:** (1) Idempotent consumer lưu khoá ở đâu, TTL bao lâu? (🧠 ít nhất > thời gian replay tối đa/retention). (2) Nếu API thanh toán không hỗ trợ idempotency key? (tự dựng bước "kiểm tra-rồi-gọi" với trạng thái trong DB; chấp nhận khoảng không chắc chắn và đối soát). (3) Vì sao không dùng transaction Kafka? (không bao gồm DB/HTTP).
 - **Sai thường gặp:** "bật idempotence/EOS là hết trùng"; dedupe bằng cache in-memory (mất khi restart/rebalance); cho rằng trùng là lỗi của Kafka.
 - **Đánh giá:** tư duy "effectively-once = at-least-once + idempotency"; phương pháp truy vết theo offset.
@@ -1801,7 +1803,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
   3. *Mạng:* replication nội bộ ≈ `100 × (RF−1) = 200 MB/s`; egress consumer = `100 MB/s × số consumer group đọc toàn bộ`; ví dụ 3 group → 300 MB/s. Tính theo *tổng cluster* rồi chia cho số broker, kiểm tra với NIC (vd 10 Gbit/s ≈ 1,25 GB/s lý thuyết) và **dư địa khi mất 1 broker** (tải dồn lên broker còn lại).
   4. *Partition:* `max(t/p, t/c)` [CF-PARTITIONS]: nếu đo được mỗi partition produce ≈ 10 MB/s và consume ≈ 5 MB/s với handler thực tế → ≥ `100/5 = 20` partition, làm tròn lên để chia đều cho consumer & broker (vd 48–60) và chừa dư địa tăng trưởng (E7).
   5. *CPU/page cache:* RAM để cache "đuôi" log cho consumer bắt kịp (đọc từ page cache, không từ đĩa) [DESIGN – Persistence, HW]; TLS tốn CPU và mất zero-copy [DESIGN].
-  6. *Giảm chi phí:* tiered storage để giữ retention dài ở object storage, giữ `local.retention` ngắn (A5/A16); nén; giảm RF cho topic ít quan trọng (có hậu quả độ bền).
+  6. *Giảm chi phí:* tiered storage để giữ retention dài ở object storage, giữ `local.retention` ngắn (§A5/câu A16); nén; giảm RF cho topic ít quan trọng (có hậu quả độ bền).
   7. *Kiểm chứng bằng thực nghiệm:* `kafka-producer-perf-test.sh` / `kafka-consumer-perf-test.sh` trên cấu hình thực (`kafka-producer-perf-test.sh` có ví dụ trong [TIER]; `kafka-consumer-perf-test.sh` được nhắc trong [UP44]) trước khi chốt.
 - **Cơ chế bên dưới:** mỗi byte ghi được lưu RF lần và gửi RF−1 lần qua mạng broker→broker; mỗi consumer group là một luồng đọc độc lập; hiệu năng đọc phụ thuộc consumer có bắt kịp (page cache) hay đọc dữ liệu cũ (đĩa) [DESIGN].
 - **Follow-up:** (1) Traffic tăng gấp đôi? (thêm broker + reassign partition — tốn I/O; nên làm trước khi cần). (2) Cross-AZ cost? (follower fetching KIP-392 cho consumer; replication cross-AZ là chi phí cố định) [KIP-392]. (3) Vì sao không đặt 10 000 partition cho "chắc"? (E7: file handle, recovery/failover chậm, overhead).
@@ -1841,11 +1843,11 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
   1. *Kafka làm "nguồn sự thật" được không?* Có thể giữ log dài hạn bằng **retention lớn/vô hạn + tiered storage** [TIER], nhưng Kafka không có truy vấn tuỳ ý/index phụ → cần **read model** (DB/search) dựng từ log; đây là CQRS (G1). Đánh đổi vận hành: dung lượng, thời gian replay.
   2. *Replay:* consumer group mới đọc từ `earliest` (`auto.offset.reset=earliest` chỉ áp dụng khi **không có offset đã commit** [CFG-C]) hoặc `seek` theo timestamp (`offsetsForTimes`); replay phải **idempotent**; kiểm soát tốc độ để không tranh tài nguyên với production (quota, E6).
   3. *Schema evolution theo thời gian dài:* event cũ vẫn phải đọc được ⇒ Schema Registry với compatibility `BACKWARD`/`FULL` (hoặc `*_TRANSITIVE` nếu replay từ đầu: kiểm tra với *mọi* phiên bản đã đăng ký, không chỉ phiên bản liền trước [CF-SR-EVOL]); event **versioned**, upcaster khi đọc.
-  4. *Topic compacted ≠ lịch sử:* compaction giữ giá trị cuối mỗi key nên **không** dùng cho audit log đầy đủ; dùng `delete` retention dài hoặc tiered (A8, A5).
+  4. *Topic compacted ≠ lịch sử:* compaction giữ giá trị cuối mỗi key nên **không** dùng cho audit log đầy đủ; dùng `delete` retention dài hoặc tiered (câu A8, §A5).
   5. *Quyền được xoá (GDPR) với log bất biến:* (a) **không đưa PII vào event** (tham chiếu bằng id, dữ liệu cá nhân ở kho riêng có thể xoá); (b) **crypto-shredding**: mã hoá PII bằng khoá theo người dùng, xoá khoá (🧠); (c) topic compacted + tombstone cho dữ liệu "trạng thái" — nhưng cleaner không tức thời và bản sao/backup/tiered vẫn còn (A8); (d) viết lại topic (copy-without) — tốn kém. ⚠️ *Các yêu cầu pháp lý cụ thể nằm ngoài phạm vi kiểm chứng của tài liệu này.*
   6. *Toàn vẹn audit:* quyền ghi hạn chế qua ACL (E5) [SEC-ACL]; không cho xoá topic; sao chép sang cluster/ kho lưu trữ chỉ-đọc (MM2/Connect sink → object storage) cho lưu trữ dài hạn.
 - **Cơ chế bên dưới:** log bất biến theo thiết kế — xoá chỉ xảy ra theo retention hoặc compaction ở mức segment [DESIGN, IMPL-LOG]; vì thế "xoá một record cụ thể" không phải thao tác tức thời hay đơn giản trong Kafka.
-- **Follow-up:** (1) Làm sao tạo snapshot để replay nhanh? (🧠 topic snapshot compacted/read model checkpoint; ngoài Kafka). (2) Replay làm lệch thứ tự giữa topic? (không có thứ tự toàn cục xuyên topic/partition — A1/P2). (3) Giữ event 7 năm trên Kafka? (cân nhắc tiered + sink lưu trữ lạnh).
+- **Follow-up:** (1) Làm sao tạo snapshot để replay nhanh? (🧠 topic snapshot compacted/read model checkpoint; ngoài Kafka). (2) Replay làm lệch thứ tự giữa topic? (không có thứ tự toàn cục xuyên topic/partition — §A1/P2). (3) Giữ event 7 năm trên Kafka? (cân nhắc tiered + sink lưu trữ lạnh).
 - **Sai thường gặp:** "Kafka là database nên query trực tiếp"; "xoá bằng cách đặt retention ngắn rồi chờ" cho yêu cầu pháp lý khẩn; dùng compacted topic cho audit; không có chiến lược schema cho event cũ.
 - **Đánh giá:** hiểu bản chất log bất biến, tư duy dài hạn (schema, replay, quy định), biết nói rõ giới hạn.
 
@@ -2127,29 +2129,28 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 | 13 | E3. Kafka Streams | …ions"*) [KSQLDB]. Repo có tệp giấy phép `LICENSE-ConfluentCommunity` (⚠️ điều khoản giấy phép chưa đọc — kiểm tra trước khi dùng thương mại). Mối quan hệ chi tiết với Kafka Streams v… |
 | 14 | E3. Kafka Streams | …thương mại). Mối quan hệ chi tiết với Kafka Streams và cách vận hành: ⚠️ CHƯA KIỂM CHỨNG; chỉ cần biết ksqlDB tồn tại như lớp SQL trên Kafka.… |
 | 15 | E4. MirrorMaker 2 & multi-region | …2]. Tuỳ chọn tự động đồng bộ offset (`sync.group.offsets…`, KIP-545): ⚠️ CHƯA KIỂM CHỨNG (KIP-382 chỉ nhắc KIP-545 như hạng mục liên quan). **Exactly-once** cho MM2: hỗ trợ với *dedi… |
-| 16 | E5. Security | …uthbearer.allow.unverified.audience/issuer` [UP44]). Kerberos/GSSAPI: ⚠️ CHƯA KIỂM CHỨNG mục tương ứng trong phiên này.… |
-| 17 | E5. Security | …L], [SEC-SASL], [SEC-ACL], [DESIGN – Quotas] (tên giao thức listener: ⚠️ đối chiếu [SEC-SASL] khi cấu hình).… |
-| 18 | E7. Performance & capacity planning | …này, viết cho bối cảnh ZooKeeper nên một số chi tiết về controller/ZK ⚠️ có thể đã lỗi thời sau KRaft): nhiều **file handle** hơn (mỗi segment mở file log + index); khả năng **không… |
-| 19 | E8. Monitoring & troubleshooting | …a-leader-election.sh` [OPS]. Cách triển khai/vận hành Cruise Control: ⚠️ CHƯA KIỂM CHỨNG.… |
-| 20 | E9. Client ecosystem cho Java & Go | …ra API tương ứng — phải kiểm tra từng API trong `confluent-kafka-go` (⚠️ CHƯA KIỂM CHỨNG phần binding) ¦… |
-| 21 | E9. Client ecosystem cho Java & Go | …của Confluent ¦ Transactions/EOS: **không thấy** trong README đã đọc (⚠️ CHƯA KIỂM CHỨNG — đừng khẳng định "không hỗ trợ") ¦… |
-| 22 | E9. Client ecosystem cho Java & Go | …epo thuộc IBM [SARAMA] ¦ Tính năng EOS/KIP-848 và tình trạng bảo trì: ⚠️ CHƯA KIỂM CHỨNG ¦… |
-| 23 | E9. Client ecosystem cho Java & Go | …n có dùng Sarama → đánh giá nhu cầu nâng cấp theo tình trạng bảo trì (⚠️ CHƯA KIỂM CHỨNG) [SARAMA].… |
-| 24 | G2. Khung so sánh Kafka với các lựa chọn khác | …aged (SQS/Kinesis/MSK/Confluent Cloud…) — đánh đổi chi phí & lock-in (⚠️ không kiểm chứng chi tiết sản phẩm).… |
-| 25 | G2. Khung so sánh Kafka với các lựa chọn khác | …- Pulsar/Redpanda: kiến trúc/triển khai khác Kafka (⚠️ CHƯA KIỂM CHỨNG trong phiên này) — chỉ nên so sánh khi đã đọc tài liệu chính thức của chúng.… |
-| 26 | G3. Hướng đi của Kafka (để trả lời "Kafka đang đi đâu?") | …]. Không thấy trong ghi chú nâng cấp 4.4 đã đọc → coi là **chưa GA** (⚠️ trạng thái triển khai hiện tại CHƯA KIỂM CHỨNG).… |
-| 27 | G3. Hướng đi của Kafka (để trả lời "Kafka đang đi đâu?") | …tocol (KIP-1071): có trong 4.4 như tuỳ chọn `group.protocol=streams` (⚠️ mức GA chưa kiểm chứng) [STREAMS-CFG].… |
-| 28 | A4. Transactions của Kafka hoạt động thế nào (coordinator, m | …epareTransaction()` phục vụ 2PC với hệ thống ngoài — tính năng riêng, ⚠️ chưa đọc KIP tương ứng nên không khẳng định phạm vi); "consumer cũng transactional".… |
-| 29 | S3. Đồng bộ dữ liệu DB → search/cache (CDC + outbox) | …4. *Backfill/initial snapshot:* Debezium snapshot rồi stream (⚠️ chi tiết từng connector: xem tài liệu Debezium); cần phối hợp với consumer đang chạy.… |
-| 30 | S3. Đồng bộ dữ liệu DB → search/cache (CDC + outbox) | …thể dùng được không? (không — D3). (4) Debezium chết lâu, WAL phình? (⚠️ phụ thuộc replication slot của DB — kiểm tra tài liệu Debezium/DB; 🧠 là rủi ro vận hành thật).… |
-| 31 | S9. Thiết kế Disaster Recovery đa region (MirrorMaker 2) | …một đoạn (🧠). Tự động đồng bộ offset (`sync.group.offsets`, KIP-545): ⚠️ CHƯA KIỂM CHỨNG.… |
-| 32 | S9. Thiết kế Disaster Recovery đa region (MirrorMaker 2) | …hấp nhận rủi ro phân vùng mạng; dịch vụ managed có replication riêng (⚠️ không đánh giá trong tài liệu này).… |
-| 33 | S9. Thiết kế Disaster Recovery đa region (MirrorMaker 2) | ….5.0 — [GEO]; ranh giới transaction nguồn có được bảo toàn hay không: ⚠️ không kiểm chứng). (2) Thứ tự xuyên region? (chỉ theo partition của từng cluster; remote topic là một luồng r… |
-| 34 | S9. Thiết kế Disaster Recovery đa region (MirrorMaker 2) | …er; remote topic là một luồng riêng). (3) Schema Registry đa region? (⚠️ ngoài phạm vi đã kiểm chứng; 🧠 cần sao chép/đồng bộ schema id).… |
-| 35 | S10. Migration: ZooKeeper → KRaft, nâng cấp lên 4.x, chuyển  | …3.3.x tới 4.3.0 nhưng **không** có đoạn riêng về downgrade metadata — ⚠️ đối chiếu `MetadataVersion` của 4.4 trước khi dựa vào đường lùi) ⇒ *trước khi finalize* mới còn đường lùi [UP… |
-| 36 | S10. Migration: ZooKeeper → KRaft, nâng cấp lên 4.x, chuyển  | …n ZK→KRaft cụ thể:* quy trình dual-write/migration mode của KIP-866 — ⚠️ **không đọc trong phiên này**; tham khảo tài liệu 3.9 và upgrade guide trước khi thực hiện.… |
-| 37 | S10. Migration: ZooKeeper → KRaft, nâng cấp lên 4.x, chuyển  | …hả năng downgrade khi metadata đã đổi). (2) Phát hiện client quá cũ? (⚠️ metric/quan sát phiên bản client trên broker — kiểm tra [MON]). (3) Nâng client trước hay broker trước? (🧠 th… |
-| 38 | S11. Audit log / event sourcing: replay, schema evolution và | …kup/tiered vẫn còn (A8); (d) viết lại topic (copy-without) — tốn kém. ⚠️ *Các yêu cầu pháp lý cụ thể nằm ngoài phạm vi kiểm chứng của tài liệu này.*… |
+| 16 | E5. Security | …ải được bằng FQDN [SEC-SASL]. (Chi tiết vận hành ticket/renew/keytab: ⚠️ chưa đọc.)… |
+| 17 | E7. Performance & capacity planning | …này, viết cho bối cảnh ZooKeeper nên một số chi tiết về controller/ZK ⚠️ có thể đã lỗi thời sau KRaft): nhiều **file handle** hơn (mỗi segment mở file log + index); khả năng **không… |
+| 18 | E8. Monitoring & troubleshooting | …a-leader-election.sh` [OPS]. Cách triển khai/vận hành Cruise Control: ⚠️ CHƯA KIỂM CHỨNG.… |
+| 19 | E9. Client ecosystem cho Java & Go | …ra API tương ứng — phải kiểm tra từng API trong `confluent-kafka-go` (⚠️ CHƯA KIỂM CHỨNG phần binding) ¦… |
+| 20 | E9. Client ecosystem cho Java & Go | …của Confluent ¦ Transactions/EOS: **không thấy** trong README đã đọc (⚠️ CHƯA KIỂM CHỨNG — đừng khẳng định "không hỗ trợ") ¦… |
+| 21 | E9. Client ecosystem cho Java & Go | …epo thuộc IBM [SARAMA] ¦ Tính năng EOS/KIP-848 và tình trạng bảo trì: ⚠️ CHƯA KIỂM CHỨNG ¦… |
+| 22 | E9. Client ecosystem cho Java & Go | …n có dùng Sarama → đánh giá nhu cầu nâng cấp theo tình trạng bảo trì (⚠️ CHƯA KIỂM CHỨNG) [SARAMA].… |
+| 23 | G2. Khung so sánh Kafka với các lựa chọn khác | …aged (SQS/Kinesis/MSK/Confluent Cloud…) — đánh đổi chi phí & lock-in (⚠️ không kiểm chứng chi tiết sản phẩm).… |
+| 24 | G2. Khung so sánh Kafka với các lựa chọn khác | …- Pulsar/Redpanda: kiến trúc/triển khai khác Kafka (⚠️ CHƯA KIỂM CHỨNG trong phiên này) — chỉ nên so sánh khi đã đọc tài liệu chính thức của chúng.… |
+| 25 | G3. Hướng đi của Kafka (để trả lời "Kafka đang đi đâu?") | …]. Không thấy trong ghi chú nâng cấp 4.4 đã đọc → coi là **chưa GA** (⚠️ trạng thái triển khai hiện tại CHƯA KIỂM CHỨNG).… |
+| 26 | G3. Hướng đi của Kafka (để trả lời "Kafka đang đi đâu?") | …tocol (KIP-1071): có trong 4.4 như tuỳ chọn `group.protocol=streams` (⚠️ mức GA chưa kiểm chứng) [STREAMS-CFG].… |
+| 27 | A4. Transactions của Kafka hoạt động thế nào (coordinator, m | …epareTransaction()` phục vụ 2PC với hệ thống ngoài — tính năng riêng, ⚠️ chưa đọc KIP tương ứng nên không khẳng định phạm vi); "consumer cũng transactional".… |
+| 28 | S3. Đồng bộ dữ liệu DB → search/cache (CDC + outbox) | …4. *Backfill/initial snapshot:* Debezium snapshot rồi stream (⚠️ chi tiết từng connector: xem tài liệu Debezium); cần phối hợp với consumer đang chạy.… |
+| 29 | S3. Đồng bộ dữ liệu DB → search/cache (CDC + outbox) | …thể dùng được không? (không — D3). (4) Debezium chết lâu, WAL phình? (⚠️ phụ thuộc replication slot của DB — kiểm tra tài liệu Debezium/DB; 🧠 là rủi ro vận hành thật).… |
+| 30 | S9. Thiết kế Disaster Recovery đa region (MirrorMaker 2) | …một đoạn (🧠). Tự động đồng bộ offset (`sync.group.offsets`, KIP-545): ⚠️ CHƯA KIỂM CHỨNG.… |
+| 31 | S9. Thiết kế Disaster Recovery đa region (MirrorMaker 2) | …hấp nhận rủi ro phân vùng mạng; dịch vụ managed có replication riêng (⚠️ không đánh giá trong tài liệu này).… |
+| 32 | S9. Thiết kế Disaster Recovery đa region (MirrorMaker 2) | ….5.0 — [GEO]; ranh giới transaction nguồn có được bảo toàn hay không: ⚠️ không kiểm chứng). (2) Thứ tự xuyên region? (chỉ theo partition của từng cluster; remote topic là một luồng r… |
+| 33 | S9. Thiết kế Disaster Recovery đa region (MirrorMaker 2) | …er; remote topic là một luồng riêng). (3) Schema Registry đa region? (⚠️ ngoài phạm vi đã kiểm chứng; 🧠 cần sao chép/đồng bộ schema id).… |
+| 34 | S10. Migration: ZooKeeper → KRaft, nâng cấp lên 4.x, chuyển  | …3.3.x tới 4.3.0 nhưng **không** có đoạn riêng về downgrade metadata — ⚠️ đối chiếu `MetadataVersion` của 4.4 trước khi dựa vào đường lùi) ⇒ *trước khi finalize* mới còn đường lùi [UP… |
+| 35 | S10. Migration: ZooKeeper → KRaft, nâng cấp lên 4.x, chuyển  | …n ZK→KRaft cụ thể:* quy trình dual-write/migration mode của KIP-866 — ⚠️ **không đọc trong phiên này**; tham khảo tài liệu 3.9 và upgrade guide trước khi thực hiện.… |
+| 36 | S10. Migration: ZooKeeper → KRaft, nâng cấp lên 4.x, chuyển  | …hả năng downgrade khi metadata đã đổi). (2) Phát hiện client quá cũ? (⚠️ metric/quan sát phiên bản client trên broker — kiểm tra [MON]). (3) Nâng client trước hay broker trước? (🧠 th… |
+| 37 | S11. Audit log / event sourcing: replay, schema evolution và | …kup/tiered vẫn còn (A8); (d) viết lại topic (copy-without) — tốn kém. ⚠️ *Các yêu cầu pháp lý cụ thể nằm ngoài phạm vi kiểm chứng của tài liệu này.*… |
 
 ## Phụ lục D — Gợi ý bài lab (tự thực hành để hiểu sâu)
 
@@ -2170,18 +2171,18 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 
 ## Phụ lục E — Báo cáo review đối chiếu tiêu chí nghiệm thu
 
-> Báo cáo này do chính người biên soạn viết sau khi đọc lại tài liệu (xem C.3 về giới hạn tự review). Quy ước trạng thái: **Đạt** = đủ theo tiêu chí và đã kiểm tra bằng script/đọc; **Đạt có giới hạn** = đạt phần chính, còn khoảng trống nêu rõ; **Chưa đạt** = không đạt. Số liệu: ~33,062 từ; 42 câu hỏi phỏng vấn (Level 1: 15, Level 2: 16, Level 3: 11); ~801 thẻ nguồn `[KEY]`; 86 URL nguồn đã kiểm tra HTTP; 38 vị trí còn `⚠️`.
+> Báo cáo này do chính người biên soạn viết sau khi đọc lại tài liệu (xem C.3 về giới hạn tự review). Quy ước trạng thái: **Đạt** = đủ theo tiêu chí và đã kiểm tra bằng script/đọc; **Đạt có giới hạn** = đạt phần chính, còn khoảng trống nêu rõ; **Chưa đạt** = không đạt. Số liệu: ~33,232 từ; 42 câu hỏi phỏng vấn (Level 1: 15, Level 2: 16, Level 3: 11); ~804 thẻ nguồn `[KEY]`; 86 URL nguồn đã kiểm tra HTTP; 37 vị trí còn `⚠️`.
 
 | # | Tiêu chí | Trạng thái | Bằng chứng | Khoảng trống / giới hạn |
 |---|---|---|---|---|
 | 1 | Bao phủ mọi chủ đề trong outline đã duyệt | **Đạt có giới hạn** | Bảng ánh xạ E.1: 16/16 nhóm chủ đề có mục tương ứng; GlobalKTable (E3) và Connect EOS source (E2) đã phủ có nguồn | Cruise Control (12.2) và ksqlDB (9.5) là dự án **ngoài Apache Kafka**: chỉ có mô tả ngắn lấy từ README của chính dự án (E8/E3), **không** phủ sâu cơ chế/vận hành; Kerberos, KIP-866 (migration ZK→KRaft) chưa phủ |
 | 2 | Mỗi khái niệm lớn có định nghĩa, cơ chế & luồng, kiến trúc, ví dụ, use case, trade-off, lỗi thường gặp | **Đạt có giới hạn** | Kiểm tra bằng script: mọi mục A1–A5, B1–B5, C1–C5, D1–D3, E1–E9 có đủ ①–⑦; B6 là bảng tổng hợp phần ⑦ của B1–B5 (có ghi chú) | Một số ví dụ mã chưa được biên dịch/chạy (C.3); mức độ sâu giữa các mục không đồng đều (A–D sâu hơn E5/E6) |
 | 3 | Kịch bản production: delivery guarantees, ordering/partitioning, rebalancing, retry & DLQ, duplicates/idempotency, replication/fault tolerance, performance/scalability, monitoring/troubleshooting | **Đạt** | Phần P (P1–P8) đúng 8 chủ đề, mỗi mục theo dạng triệu chứng → cơ chế → chẩn đoán → xử lý; bổ sung bằng Level 3 (S1–S11) | Quy trình xử lý là 🧠 suy luận từ cơ chế đã nguồn, chưa kiểm thử trên cluster thật |
-| 4 | Tuyên bố kỹ thuật quan trọng có nguồn; link kiểm tra; phân biệt phiên bản; không bịa | **Đạt có giới hạn** | Phụ lục A: 86/86 URL HTTP 200 (14/12/2026), các nguồn lỗi nêu riêng; mọi `[KEY]` dùng trong văn bản đều có trong Phụ lục A (script kiểm tra); tag phiên bản `(≥ 4.0)`…; nhãn 🧠/⚠️ phân biệt suy luận/chưa kiểm chứng | Một phần tuyên bố là 🧠 (không có nguồn trực tiếp — nêu rõ); 38 vị trí `⚠️` (C.4); HTTP 200 ≠ đã đọc từng câu; mã nguồn từ `trunk` |
+| 4 | Tuyên bố kỹ thuật quan trọng có nguồn; link kiểm tra; phân biệt phiên bản; không bịa | **Đạt có giới hạn** | Phụ lục A: 86/86 URL HTTP 200 (14/12/2026), các nguồn lỗi nêu riêng; mọi `[KEY]` dùng trong văn bản đều có trong Phụ lục A (script kiểm tra); tag phiên bản `(≥ 4.0)`…; nhãn 🧠/⚠️ phân biệt suy luận/chưa kiểm chứng | Một phần tuyên bố là 🧠 (không có nguồn trực tiếp — nêu rõ); 37 vị trí `⚠️` (C.4); HTTP 200 ≠ đã đọc từng câu; mã nguồn từ `trunk` |
 | 5 | Câu hỏi 3 level: Fundamental, Advanced technical, Real-world system design & troubleshooting | **Đạt** | F1–F15, A1–A16, S1–S11 (42 câu) | Ít hơn mục tiêu ban đầu của kế hoạch (~100–130 câu); ưu tiên độ sâu mỗi câu hơn số lượng |
 | 6 | Mỗi câu: đáp án kỳ vọng, giải thích cơ chế, follow-up, đáp án sai thường gặp, nhà tuyển dụng đánh giá gì | **Đạt** | Script kiểm tra: 42/42 câu có đủ 5 mục | Chất lượng đáp án mẫu phụ thuộc độ chính xác của nguồn đã dẫn |
 | 7 | Review toàn bộ: thiếu chủ đề, sai sự thật, lỗi thời, mâu thuẫn, tuyên bố không nguồn | **Đạt có giới hạn** | C.2: các lỗi thực sự phát hiện & sửa (KIP-1176 Withdrawn, `OutOfOrderSequence`, `PREPARED_TRANSACTION`, Diskless, MM2 offset, v.v.); giải quyết ~25 mục `⚠️`; kiểm tra tính nhất quán giá trị default giữa thân bài và Phụ lục B | Tự review (không độc lập); nội dung có thể lỗi thời sau 14/12/2026; chưa chạy thực nghiệm |
-| 8 | Đọc lại tài liệu cuối cùng và lập báo cáo review | **Đạt có giới hạn** | Phụ lục này; đọc lại bản ghép cuối bằng script (cấu trúc, thẻ nguồn, câu hỏi) và đọc trực tiếp các phần rủi ro cao (xem E.2) | Không đọc lại từng câu của toàn bộ tài liệu bằng mắt (quá dài); phần còn lại dựa vào kiểm tra tự động + đọc từng phần khi viết |
+| 8 | Đọc lại tài liệu cuối cùng và lập báo cáo review | **Đạt có giới hạn** | Phụ lục này; đọc lại toàn bộ phần thân (§0–§1, Phần A–E, P, G, Level 1–3) bằng mắt ở bước cuối + kiểm tra tự động cấu trúc/thẻ nguồn/liên kết (xem E.2) | Người đọc lại cũng là người viết (không độc lập); lượt đọc cuối tập trung vào mâu thuẫn, ký hiệu tham chiếu, số liệu mặc định và nhãn nguồn — không phải kiểm tra lại từng câu với nguồn gốc; Phụ lục A–D đã được sinh/kiểm tra bằng script nhiều hơn là đọc từng dòng |
 
 ### E.1 Ánh xạ outline đã duyệt → vị trí trong tài liệu
 
@@ -2205,12 +2206,12 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 | 15 Emerging | G3, §1 | KIP-1150/1071 |
 
 ### E.2 Những gì đã (và chưa) được đọc lại ở bước cuối
-- **Đã kiểm tra bằng script trên bản ghép cuối:** đủ ①–⑦ cho khái niệm lớn; đủ 5 mục cho mọi câu hỏi; mọi `[KEY]` có trong Phụ lục A; không còn thẻ `[KEY]` placeholder; số câu theo level; liệt kê toàn bộ `⚠️`.
-- **Đã đọc lại trực tiếp (rủi ro cao):** bảng baseline §1 (phiên bản & mốc), G3 (lộ trình), các chỗ sửa ở C.2, các mục Level 3 liên quan phiên bản (S5, S9, S10).
-- **Chưa đọc lại từng câu:** phần thân Phần A–E và P đã được đối chiếu khi viết nhưng không đọc lại toàn bộ ở bước cuối. Nếu dùng tài liệu cho phỏng vấn thật, nên đọc kỹ các mục có `⚠️` và đối chiếu số liệu phiên bản với tài liệu chính thức.
+- **Đã kiểm tra bằng script trên bản ghép cuối:** đủ ①–⑦ cho khái niệm lớn; đủ 5 mục cho mọi câu hỏi; mọi `[KEY]` có trong Phụ lục A; không còn thẻ `[KEY]` placeholder; số câu theo level; liệt kê toàn bộ `⚠️`; 86/86 URL HTTP 200.
+- **Đã đọc lại trực tiếp (toàn bộ phần thân):** §0–§1, Phần A–E, P1–P8, G1–G3, Level 1 (F1–F15), Level 2 (A1–A16), Level 3 (S1–S11). Các lỗi tìm thấy ở lượt này đã sửa: mơ hồ ký hiệu `A1–A5` (mục Phần A vs câu hỏi Level 2 — nay phân biệt `§A#` / `câu A#`), mục Kerberos/GSSAPI và tên giao thức listener (đã có nguồn [SEC-SASL]), cách nói về `offsetsForTimes`, hàng 2 của bảng B3, câu về giảm số partition, chú thích bật KIP-848 trong ví dụ C4.
+- **Giới hạn:** đây là tự rà soát của chính người viết, không phải review độc lập; ví dụ code/lab chưa chạy thật trên cluster; các mục `⚠️ CHƯA KIỂM CHỨNG` (Phụ lục C.4) vẫn còn nguyên. Nếu dùng tài liệu cho phỏng vấn thật, nên đọc kỹ các mục có `⚠️` và đối chiếu số liệu phiên bản với tài liệu chính thức.
 
 ### E.3 Việc còn lại (nếu muốn nâng chất lượng)
 1. Dựng cluster và chạy các lab ở Phụ lục D để kiểm chứng ví dụ/giả định.
-2. Đọc & bổ sung: Cruise Control, ksqlDB, GlobalKTable/join, KIP-866 (migration ZK→KRaft), KIP-939, Kerberos, KIP-1071 (mức GA).
+2. Đọc & bổ sung sâu hơn: Cruise Control và ksqlDB (hiện chỉ có ghi chú mức README), KIP-866 (migration ZK→KRaft), KIP-939 (2PC), vận hành Kerberos (ticket/keytab), KIP-1071 (mức GA), Schema Registry đa region.
 3. Nhờ một kỹ sư Kafka độc lập duyệt phần Replication (B1–B4), Transactions (D2) và Level 3.
 4. Mở rộng ngân hàng câu hỏi (kế hoạch ban đầu ~100 câu).
