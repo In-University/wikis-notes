@@ -957,11 +957,14 @@ errors.deadletterqueue.context.headers.enable=true
 - **Group protocol**: `group.protocol` mặc định `classic`; đặt `streams` (cần bật phía broker) để dùng Streams Rebalance Protocol, khi đó `group.instance.id` dùng cho static membership [STREAMS-CFG]. Mức GA/roadmap: ⚠️ CHƯA KIỂM CHỨNG.
 - **Lỗi dữ liệu**: tài liệu gợi ý có thể viết exception handler tuỳ biến để chuyển record hỏng sang một topic cách ly ("dead letter queue") bằng Producer API [STREAMS-CFG].
 
-**Mô hình bảng/luồng.** Streams mô hình hoá stream–table duality qua ba abstraction **KStream, KTable, GlobalKTable** [STREAMS-CORE]. (Chi tiết ngữ nghĩa join giữa KStream/KTable/GlobalKTable và khi nào dùng GlobalKTable thay KTable: ⚠️ CHƯA KIỂM CHỨNG — trang *Core Concepts* chỉ nêu tên ba interface; cần đọc *Streams DSL* trước khi khẳng định.)
+**Mô hình bảng/luồng: KStream, KTable, GlobalKTable** [STREAMS-CORE], [STREAMS-DSL].
+- **KStream** = luồng record (mỗi record là một sự kiện độc lập); **KTable** = changelog stream của một bảng: record cùng key là UPSERT, value `null` là DELETE [STREAMS-DSL].
+- **KTable vs GlobalKTable — khác nhau ở *dữ liệu nào được nạp vào mỗi instance*:** với topic 5 partition chạy 5 instance, KTable cục bộ của mỗi instance chỉ chứa dữ liệu của **1 partition**; GlobalKTable cục bộ của *mỗi* instance chứa dữ liệu của **mọi partition**. GlobalKTable không có khái niệm thời gian (khác KTable) và chỉ có trong DSL [STREAMS-DSL].
+- **Hệ quả cho join** [STREAMS-DSL]: join giữa stream và KTable cần **co-partitioning** (cùng số partition, cùng cách phân vùng theo key). **KStream–GlobalKTable join không cần co-partitioning** (vì mỗi instance có bản sao đầy đủ) và cho phép join theo khoá ngoại qua `KeyValueMapper` (tra cứu bằng dữ liệu trong *value*); phù hợp "star join" (stream *facts* làm giàu bằng bảng *dimension*), và dữ liệu lệch (hot partition). Cái giá (🧠 suy ra từ định nghĩa): **mỗi instance giữ toàn bộ bảng** nên tốn bộ nhớ/đĩa và thời gian khởi động/restore; chỉ hợp với bảng tham chiếu *nhỏ/vừa*. Join KTable–KTable theo foreign key cũng không đòi co-partitioning [STREAMS-DSL].
 
 **③ Tương tác.** Streams = consumer group + producer (transactional nếu EOS) + changelog/repartition topic. Rebalance của Streams chịu ảnh hưởng nặng từ kích thước state (restore) → static membership/standby rất đáng giá [DESIGN – Static Membership].
 
-> **Ngoài phạm vi.** *ksqlDB* (lớp SQL xây trên Kafka Streams) là dự án **không thuộc Apache Kafka**; tài liệu này không phủ và không có nguồn đã đọc về nó — ⚠️ CHƯA KIỂM CHỨNG (kiểm tra giấy phép/tình trạng hiện hành trước khi đưa vào thiết kế).
+> **Ngoài Apache Kafka — ksqlDB.** Là dự án riêng của Confluent (repo `confluentinc/ksql`, mô tả README: *"The database purpose-built for stream processing applications"*) [KSQLDB]. Repo có tệp giấy phép `LICENSE-ConfluentCommunity` (⚠️ điều khoản giấy phép chưa đọc — kiểm tra trước khi dùng thương mại). Mối quan hệ chi tiết với Kafka Streams và cách vận hành: ⚠️ CHƯA KIỂM CHỨNG; chỉ cần biết ksqlDB tồn tại như lớp SQL trên Kafka.
 
 **④ Ví dụ cấu hình.**
 ```properties
@@ -1146,7 +1149,7 @@ Công cụ CLI (đã có trong tài liệu): `kafka-consumer-groups.sh --describ
 
 **⑥ Trade-off.** Nhiều metric → nhiễu cảnh báo; chỉ vài metric → mù điểm. 🧠 Nguyên tắc: cảnh báo theo *triệu chứng người dùng thấy* (lag/độ trễ end-to-end, partition không đủ ISR), còn metric nội bộ dùng để *chẩn đoán*.
 
-> **Ngoài phạm vi.** *Cruise Control* (công cụ tự cân bằng tải/reassign của LinkedIn) là dự án **không thuộc Apache Kafka**; tài liệu này không phủ — ⚠️ CHƯA KIỂM CHỨNG. Công cụ có sẵn trong Kafka cho cùng mục đích: `kafka-reassign-partitions.sh` và `kafka-leader-election.sh` [OPS].
+> **Ngoài Apache Kafka — Cruise Control.** Dự án mã nguồn mở riêng (repo `linkedin/cruise-control`); README mô tả "tự động hoá việc cân bằng tải workload động và self-healing của cluster Kafka" [CRUISE-CONTROL]. Tính năng liệt kê trong README: theo dõi sử dụng tài nguyên broker/topic/partition, truy vấn trạng thái cluster (partition online/offline, ISR, replica dưới `min.insync.replicas`, log dir offline) và **sinh đề xuất rebalance đa mục tiêu** (rack-awareness, giới hạn dung lượng CPU/disk/network, cân bằng số replica/leader, phân bổ traffic leader) [CRUISE-CONTROL]. Công cụ có sẵn trong Kafka cho cùng bài toán ở mức thủ công: `kafka-reassign-partitions.sh` và `kafka-leader-election.sh` [OPS]. Cách triển khai/vận hành Cruise Control: ⚠️ CHƯA KIỂM CHỨNG.
 
 **⑦ Lỗi thường gặp.** Chỉ giám sát lag *bằng broker-side tool* mà quên đo thời gian xử lý; cảnh báo dựa trên *một* metric; không cảnh báo `UnderMinIsr`.
 
@@ -1856,7 +1859,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 
 ## Phụ lục A — Danh mục nguồn (key → URL → trạng thái)
 
-> **Cách đọc.** Mỗi `[KEY]` trong văn bản tra ở đây. *Nội dung* các trang được tải và đọc ngày **13/12/2026**; *tình trạng liên kết* (HTTP) được kiểm tra lại ngày **14/12/2026** bằng `curl` (theo redirect): **83/83 URL trả HTTP 200**. HTTP 200 chỉ chứng tỏ trang tồn tại, không chứng tỏ mọi câu trong trang đều được dùng. Nguồn thứ cấp (blog nhà cung cấp, README) chỉ dùng để *đối chiếu* hoặc cho phần client Go. Mã nguồn đọc từ nhánh `trunk` (không phải tag 4.4.0) nên chi tiết cấp code có thể khác bản phát hành.
+> **Cách đọc.** Mỗi `[KEY]` trong văn bản tra ở đây. *Nội dung* các trang được tải và đọc ngày **13/12/2026**; *tình trạng liên kết* (HTTP) được kiểm tra lại ngày **14/12/2026** bằng `curl` (theo redirect): **86/86 URL trả HTTP 200**. HTTP 200 chỉ chứng tỏ trang tồn tại, không chứng tỏ mọi câu trong trang đều được dùng. Nguồn thứ cấp (blog nhà cung cấp, README) chỉ dùng để *đối chiếu* hoặc cho phần client Go. Mã nguồn đọc từ nhánh `trunk` (không phải tag 4.4.0) nên chi tiết cấp code có thể khác bản phát hành.
 
 
 ### Tài liệu chính thức Apache Kafka 4.4
@@ -1951,6 +1954,19 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 | `FRANZ` | franz-go | 200 | <https://github.com/twmb/franz-go> |
 | `KAFKAGO` | segmentio/kafka-go | 200 | <https://github.com/segmentio/kafka-go> |
 | `SARAMA` | IBM/sarama | 200 | <https://github.com/IBM/sarama> |
+
+### Tài liệu chính thức Apache Kafka 4.4
+
+| Key | Nguồn | HTTP (14/12/2026) | URL |
+|---|---|---|---|
+| `STREAMS-DSL` | Streams – DSL API | 200 | <https://kafka.apache.org/44/streams/developer-guide/dsl-api/> |
+
+### Dự án ngoài Apache Kafka (README)
+
+| Key | Nguồn | HTTP (14/12/2026) | URL |
+|---|---|---|---|
+| `CRUISE-CONTROL` | linkedin/cruise-control (README) | 200 | <https://github.com/linkedin/cruise-control> |
+| `KSQLDB` | confluentinc/ksql — ksqlDB (README) | 200 | <https://github.com/confluentinc/ksql> |
 
 ### Mã nguồn apache/kafka (nhánh trunk, đọc 13/12/2026)
 
@@ -2071,7 +2087,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 ### C.1 Phương pháp
 1. Tải ~85 trang nguồn (tài liệu 4.4, KIP, blog phát hành, README client Go, mã nguồn `trunk`) vào thư mục riêng (13/12/2026); trích văn bản; **grep đối chiếu từng tuyên bố quan trọng** (giá trị mặc định, tên config, cơ chế).
 2. Mọi tuyên bố đã đối chiếu mang `[KEY]`; suy luận của người biên soạn mang `🧠`; điều không đối chiếu được mang `⚠️ CHƯA KIỂM CHỨNG` (không giả vờ chắc chắn).
-3. Pha review (14/12/2026): kiểm tra lại HTTP toàn bộ 83 URL của Phụ lục A; truy các mục `⚠️` còn lại và **giải quyết được một phần** bằng cách đọc thêm nguồn; sửa các chỗ sai/thiếu phát hiện được (C.2).
+3. Pha review (14/12/2026): kiểm tra lại HTTP toàn bộ 86 URL của Phụ lục A; truy các mục `⚠️` còn lại và **giải quyết được một phần** bằng cách đọc thêm nguồn; sửa các chỗ sai/thiếu phát hiện được (C.2).
 
 ### C.2 Các sửa đổi quan trọng phát sinh trong pha review (minh hoạ rằng review có tác dụng)
 | Phát hiện | Sửa |
@@ -2090,7 +2106,7 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 - **Không chạy thực nghiệm**: không dựng cluster; các lab (Phụ lục D) và đoạn mã minh hoạ chưa được chạy/biên dịch. Số liệu capacity là **giả định minh hoạ**.
 - **`trunk` ≠ 4.4.0**: chi tiết cấp mã nguồn đọc từ nhánh `trunk` ngày 13/12/2026; tài liệu 4.4 là nguồn chính cho hành vi theo phiên bản.
 - **Nguồn thứ cấp**: blog Confluent, README client Go chỉ dùng để đối chiếu hoặc mô tả client; hành vi client Go phụ thuộc phiên bản thư viện.
-- **Phạm vi chưa phủ** (không có trong tài liệu, không thể coi là đã học): **Cruise Control** và **ksqlDB** (dự án ngoài Apache Kafka — chỉ có ghi chú *ngoài phạm vi*), **ngữ nghĩa join/GlobalKTable** của Streams (chỉ nêu tên), **Kerberos/GSSAPI**, **quy trình migration ZooKeeper→KRaft** (KIP-866), **KIP-939 (2PC ngoài)**, Pulsar/Redpanda/Kinesis (chỉ so sánh ở mức khung), quản lý Schema Registry đa region.
+- **Phạm vi chưa phủ sâu** (không thể coi là đã học): **Cruise Control** và **ksqlDB** (dự án ngoài Apache Kafka — chỉ có mô tả ngắn từ README), **Kerberos/GSSAPI**, **quy trình migration ZooKeeper→KRaft** (KIP-866), **KIP-939 (2PC ngoài)**, Pulsar/Redpanda/Kinesis (chỉ so sánh ở mức khung), quản lý Schema Registry đa region.
 - Thông tin có thể **lỗi thời** sau 14/12/2026 (các KIP "Accepted"/đang phát triển như KIP-1071, KIP-1150).
 
 ### C.4 Danh sách các mục `⚠️ CHƯA KIỂM CHỨNG` còn lại (tự động trích từ văn bản)
@@ -2108,13 +2124,13 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 | 10 | D2. Transactions (Exactly-once trong Kafka) | …cho kịch bản 2PC với hệ thống ngoài; KIP và phạm vi hỗ trợ tương ứng: ⚠️ CHƯA ĐỌC) [SRC-TM].… |
 | 11 | D2. Transactions (Exactly-once trong Kafka) | …; tên exception cụ thể trong sơ đồ này chưa được biên dịch/kiểm chứng ⚠️ — hãy đối chiếu javadoc `KafkaProducer` khi dùng.)… |
 | 12 | E3. Kafka Streams | …nstance.id` dùng cho static membership [STREAMS-CFG]. Mức GA/roadmap: ⚠️ CHƯA KIỂM CHỨNG.… |
-| 13 | E3. Kafka Streams | …KStream/KTable/GlobalKTable và khi nào dùng GlobalKTable thay KTable: ⚠️ CHƯA KIỂM CHỨNG — trang *Core Concepts* chỉ nêu tên ba interface; cần đọc *Streams DSL* trước khi khẳng định.… |
-| 14 | E3. Kafka Streams | …ache Kafka**; tài liệu này không phủ và không có nguồn đã đọc về nó — ⚠️ CHƯA KIỂM CHỨNG (kiểm tra giấy phép/tình trạng hiện hành trước khi đưa vào thiết kế).… |
+| 13 | E3. Kafka Streams | …ions"*) [KSQLDB]. Repo có tệp giấy phép `LICENSE-ConfluentCommunity` (⚠️ điều khoản giấy phép chưa đọc — kiểm tra trước khi dùng thương mại). Mối quan hệ chi tiết với Kafka Streams v… |
+| 14 | E3. Kafka Streams | …thương mại). Mối quan hệ chi tiết với Kafka Streams và cách vận hành: ⚠️ CHƯA KIỂM CHỨNG; chỉ cần biết ksqlDB tồn tại như lớp SQL trên Kafka.… |
 | 15 | E4. MirrorMaker 2 & multi-region | …2]. Tuỳ chọn tự động đồng bộ offset (`sync.group.offsets…`, KIP-545): ⚠️ CHƯA KIỂM CHỨNG (KIP-382 chỉ nhắc KIP-545 như hạng mục liên quan). **Exactly-once** cho MM2: hỗ trợ với *dedi… |
 | 16 | E5. Security | …uthbearer.allow.unverified.audience/issuer` [UP44]). Kerberos/GSSAPI: ⚠️ CHƯA KIỂM CHỨNG mục tương ứng trong phiên này.… |
 | 17 | E5. Security | …L], [SEC-SASL], [SEC-ACL], [DESIGN – Quotas] (tên giao thức listener: ⚠️ đối chiếu [SEC-SASL] khi cấu hình).… |
 | 18 | E7. Performance & capacity planning | …này, viết cho bối cảnh ZooKeeper nên một số chi tiết về controller/ZK ⚠️ có thể đã lỗi thời sau KRaft): nhiều **file handle** hơn (mỗi segment mở file log + index); khả năng **không… |
-| 19 | E8. Monitoring & troubleshooting | …edIn) là dự án **không thuộc Apache Kafka**; tài liệu này không phủ — ⚠️ CHƯA KIỂM CHỨNG. Công cụ có sẵn trong Kafka cho cùng mục đích: `kafka-reassign-partitions.sh` và `kafka-leade… |
+| 19 | E8. Monitoring & troubleshooting | …a-leader-election.sh` [OPS]. Cách triển khai/vận hành Cruise Control: ⚠️ CHƯA KIỂM CHỨNG.… |
 | 20 | E9. Client ecosystem cho Java & Go | …ra API tương ứng — phải kiểm tra từng API trong `confluent-kafka-go` (⚠️ CHƯA KIỂM CHỨNG phần binding) ¦… |
 | 21 | E9. Client ecosystem cho Java & Go | …của Confluent ¦ Transactions/EOS: **không thấy** trong README đã đọc (⚠️ CHƯA KIỂM CHỨNG — đừng khẳng định "không hỗ trợ") ¦… |
 | 22 | E9. Client ecosystem cho Java & Go | …epo thuộc IBM [SARAMA] ¦ Tính năng EOS/KIP-848 và tình trạng bảo trì: ⚠️ CHƯA KIỂM CHỨNG ¦… |
@@ -2154,14 +2170,14 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 
 ## Phụ lục E — Báo cáo review đối chiếu tiêu chí nghiệm thu
 
-> Báo cáo này do chính người biên soạn viết sau khi đọc lại tài liệu (xem C.3 về giới hạn tự review). Quy ước trạng thái: **Đạt** = đủ theo tiêu chí và đã kiểm tra bằng script/đọc; **Đạt có giới hạn** = đạt phần chính, còn khoảng trống nêu rõ; **Chưa đạt** = không đạt. Số liệu: ~32,814 từ; 42 câu hỏi phỏng vấn (Level 1: 15, Level 2: 16, Level 3: 11); ~793 thẻ nguồn `[KEY]`; 83 URL nguồn đã kiểm tra HTTP; 38 vị trí còn `⚠️`.
+> Báo cáo này do chính người biên soạn viết sau khi đọc lại tài liệu (xem C.3 về giới hạn tự review). Quy ước trạng thái: **Đạt** = đủ theo tiêu chí và đã kiểm tra bằng script/đọc; **Đạt có giới hạn** = đạt phần chính, còn khoảng trống nêu rõ; **Chưa đạt** = không đạt. Số liệu: ~33,062 từ; 42 câu hỏi phỏng vấn (Level 1: 15, Level 2: 16, Level 3: 11); ~801 thẻ nguồn `[KEY]`; 86 URL nguồn đã kiểm tra HTTP; 38 vị trí còn `⚠️`.
 
 | # | Tiêu chí | Trạng thái | Bằng chứng | Khoảng trống / giới hạn |
 |---|---|---|---|---|
-| 1 | Bao phủ mọi chủ đề trong outline đã duyệt | **Đạt có giới hạn** | Bảng ánh xạ E.1: 16/16 nhóm chủ đề có mục tương ứng | Hai mục con **không** được phủ vì là dự án ngoài Apache Kafka và chưa đọc nguồn: Cruise Control (12.2), ksqlDB (9.5) — đã ghi *ngoài phạm vi* trong E8/E3 và C.3. GlobalKTable (9.3) chỉ được nêu tên (ngữ nghĩa join: ⚠️). Connect EOS source (9.2) đã phủ trong E2 (từ 3.3.0, `exactly.once.source.support`, distributed mode) |
+| 1 | Bao phủ mọi chủ đề trong outline đã duyệt | **Đạt có giới hạn** | Bảng ánh xạ E.1: 16/16 nhóm chủ đề có mục tương ứng; GlobalKTable (E3) và Connect EOS source (E2) đã phủ có nguồn | Cruise Control (12.2) và ksqlDB (9.5) là dự án **ngoài Apache Kafka**: chỉ có mô tả ngắn lấy từ README của chính dự án (E8/E3), **không** phủ sâu cơ chế/vận hành; Kerberos, KIP-866 (migration ZK→KRaft) chưa phủ |
 | 2 | Mỗi khái niệm lớn có định nghĩa, cơ chế & luồng, kiến trúc, ví dụ, use case, trade-off, lỗi thường gặp | **Đạt có giới hạn** | Kiểm tra bằng script: mọi mục A1–A5, B1–B5, C1–C5, D1–D3, E1–E9 có đủ ①–⑦; B6 là bảng tổng hợp phần ⑦ của B1–B5 (có ghi chú) | Một số ví dụ mã chưa được biên dịch/chạy (C.3); mức độ sâu giữa các mục không đồng đều (A–D sâu hơn E5/E6) |
 | 3 | Kịch bản production: delivery guarantees, ordering/partitioning, rebalancing, retry & DLQ, duplicates/idempotency, replication/fault tolerance, performance/scalability, monitoring/troubleshooting | **Đạt** | Phần P (P1–P8) đúng 8 chủ đề, mỗi mục theo dạng triệu chứng → cơ chế → chẩn đoán → xử lý; bổ sung bằng Level 3 (S1–S11) | Quy trình xử lý là 🧠 suy luận từ cơ chế đã nguồn, chưa kiểm thử trên cluster thật |
-| 4 | Tuyên bố kỹ thuật quan trọng có nguồn; link kiểm tra; phân biệt phiên bản; không bịa | **Đạt có giới hạn** | Phụ lục A: 83/83 URL HTTP 200 (14/12/2026), các nguồn lỗi nêu riêng; mọi `[KEY]` dùng trong văn bản đều có trong Phụ lục A (script kiểm tra); tag phiên bản `(≥ 4.0)`…; nhãn 🧠/⚠️ phân biệt suy luận/chưa kiểm chứng | Một phần tuyên bố là 🧠 (không có nguồn trực tiếp — nêu rõ); 38 vị trí `⚠️` (C.4); HTTP 200 ≠ đã đọc từng câu; mã nguồn từ `trunk` |
+| 4 | Tuyên bố kỹ thuật quan trọng có nguồn; link kiểm tra; phân biệt phiên bản; không bịa | **Đạt có giới hạn** | Phụ lục A: 86/86 URL HTTP 200 (14/12/2026), các nguồn lỗi nêu riêng; mọi `[KEY]` dùng trong văn bản đều có trong Phụ lục A (script kiểm tra); tag phiên bản `(≥ 4.0)`…; nhãn 🧠/⚠️ phân biệt suy luận/chưa kiểm chứng | Một phần tuyên bố là 🧠 (không có nguồn trực tiếp — nêu rõ); 38 vị trí `⚠️` (C.4); HTTP 200 ≠ đã đọc từng câu; mã nguồn từ `trunk` |
 | 5 | Câu hỏi 3 level: Fundamental, Advanced technical, Real-world system design & troubleshooting | **Đạt** | F1–F15, A1–A16, S1–S11 (42 câu) | Ít hơn mục tiêu ban đầu của kế hoạch (~100–130 câu); ưu tiên độ sâu mỗi câu hơn số lượng |
 | 6 | Mỗi câu: đáp án kỳ vọng, giải thích cơ chế, follow-up, đáp án sai thường gặp, nhà tuyển dụng đánh giá gì | **Đạt** | Script kiểm tra: 42/42 câu có đủ 5 mục | Chất lượng đáp án mẫu phụ thuộc độ chính xác của nguồn đã dẫn |
 | 7 | Review toàn bộ: thiếu chủ đề, sai sự thật, lỗi thời, mâu thuẫn, tuyên bố không nguồn | **Đạt có giới hạn** | C.2: các lỗi thực sự phát hiện & sửa (KIP-1176 Withdrawn, `OutOfOrderSequence`, `PREPARED_TRANSACTION`, Diskless, MM2 offset, v.v.); giải quyết ~25 mục `⚠️`; kiểm tra tính nhất quán giá trị default giữa thân bài và Phụ lục B | Tự review (không độc lập); nội dung có thể lỗi thời sau 14/12/2026; chưa chạy thực nghiệm |
@@ -2180,10 +2196,10 @@ Mục lục câu hỏi: **Level 1 — Fundamental (F1–F15)** · **Level 2 — 
 | 6 Consumer & groups | C3, C4, C5 | |
 | 7 Delivery semantics & transactions | D1–D3 | KIP-890 ở D2 |
 | 8 Schema & serialization | E1 | claim-check ở D/E1 |
-| 9 Ecosystem | E2 Connect (gồm EOS source), E3 Streams, E4 MM2 | ksqlDB: *ngoài phạm vi* (ghi chú ở E3); GlobalKTable: chỉ nêu tên |
+| 9 Ecosystem | E2 Connect (gồm EOS source), E3 Streams (gồm GlobalKTable/join), E4 MM2 | ksqlDB: chỉ mô tả ngắn từ README (E3) |
 | 10 Security & multi-tenancy | E5, E6 | Kerberos chưa kiểm chứng |
 | 11 Performance & capacity | E7, P7, S8 | |
-| 12 Operations & observability | E8, P8, S7, S9, S10 | Cruise Control: *ngoài phạm vi* (ghi chú ở E8) |
+| 12 Operations & observability | E8, P8, S7, S9, S10 | Cruise Control: chỉ mô tả ngắn từ README (E8) |
 | 13 Patterns & trade-offs | G1, G2, S1–S3, S11 | |
 | 14 Client ecosystem (Java/Go) | E9 | |
 | 15 Emerging | G3, §1 | KIP-1150/1071 |
